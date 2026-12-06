@@ -134,13 +134,62 @@ Module SQLite
     End Function
 
     Public Sub dtMissions_RowChanged(sender As Object, e As DataRowChangeEventArgs) 'Handles dtMissions.RowChanged
-        'UPDATE FMFiles SET Ver = '{0}', MissionName = '{1}', Author = '{2}', ReleaseDate = '{3}', Rating = {4}, Completed = {5} WHERE rowid = {6}
-        Dim cmd As String = String.Format(My.Settings.UpdateFMFiles, e.Row.Item(cols.Ver).ToString, e.Row.Item(cols.MissionName).ToString.SQLify, e.Row.Item(cols.Author).ToString.SQLify, CDate(e.Row.Item(cols.Released)).ToString("yyyy-MM-dd"), e.Row.Item(cols.Rating).ToString, e.Row.Item(cols.Completed).ToString, e.Row.Item(cols.id))
+        ' Only user edits need saving. Rows added from a sync/parse are already in the DB,
+        ' and AcceptChanges raises a Commit event that needs nothing.
+        If e.Action <> DataRowAction.Change Then Exit Sub
+        'UPDATE FMFiles SET Ver = '{0}', MissionName = '{1}', Author = '{2}', ReleaseDate = '{3}', Rating = {4}, Completed = '{5}' WHERE rowid = {6}
+        Dim released As Object = e.Row.Item(cols.Released)
+        Dim releasedText As String = If(released IsNot Nothing AndAlso Not IsDBNull(released) AndAlso IsDate(released), CDate(released).ToString("yyyy-MM-dd"), "")
+        Dim rating As Integer = 0
+        If Not IsDBNull(e.Row.Item(cols.Rating)) Then Integer.TryParse(e.Row.Item(cols.Rating).ToString, rating)
+        Dim cmd As String = String.Format(My.Settings.UpdateFMFiles, e.Row.Item(cols.Ver).ToString.SQLify, e.Row.Item(cols.MissionName).ToString.SQLify, e.Row.Item(cols.Author).ToString.SQLify, releasedText, rating, e.Row.Item(cols.Completed).ToString.SQLify, e.Row.Item(cols.id))
         With CreateDbCommand(cmd)
             .Connection.Open()
             .ExecuteNonQuery()
             .Connection.Close()
         End With
+    End Sub
+
+    ''' <summary>
+    ''' rowid, Filename, Directory, Hash for every mission in the DB.
+    ''' </summary>
+    Public Function GetMissionLocationsFromDb() As DataTable
+        Return dbExecuteQuery("SELECT rowid, Filename, Directory, Hash FROM FMFiles")
+    End Function
+
+    ''' <summary>
+    ''' Points an existing mission row at a moved/renamed archive (keeps rating, status and notes).
+    ''' </summary>
+    Public Sub UpdateMissionLocation(rowid As Integer, fi As FileInfo)
+        Using conn As New SQLiteConnection(ConnStr)
+            conn.Open()
+            Using cmd As New SQLiteCommand("UPDATE FMFiles SET Filename = @Filename, Directory = @Directory, FileSize = @FileSize WHERE rowid = @rowid", conn)
+                cmd.Parameters.AddWithValue("@Filename", fi.Name)
+                cmd.Parameters.AddWithValue("@Directory", fi.DirectoryName)
+                cmd.Parameters.AddWithValue("@FileSize", fi.Length)
+                cmd.Parameters.AddWithValue("@rowid", rowid)
+                cmd.ExecuteNonQuery()
+            End Using
+        End Using
+    End Sub
+
+    ''' <summary>
+    ''' Removes a mission and its notes (the FMDelete trigger removes its info files).
+    ''' Notes must go too: SQLite can reuse the rowid for the next new mission.
+    ''' </summary>
+    Public Sub RemoveMissionFromDb(rowid As Integer)
+        Using conn As New SQLiteConnection(ConnStr)
+            conn.Open()
+            Using tx As SQLiteTransaction = conn.BeginTransaction
+                Using cmd As New SQLiteCommand("DELETE FROM FMFiles WHERE rowid = @rowid", conn, tx)
+                    cmd.Parameters.AddWithValue("@rowid", rowid)
+                    cmd.ExecuteNonQuery()
+                    cmd.CommandText = "DELETE FROM UserNotes WHERE FMFilesId = @rowid"
+                    cmd.ExecuteNonQuery()
+                End Using
+                tx.Commit()
+            End Using
+        End Using
     End Sub
 
     Public ReadOnly Property TotalRowCount As Integer

@@ -33,6 +33,8 @@ Public Module MissionArchiveParser
         Public InstallDirName As String
         Public InfoFiles As List(Of InfoFile)
         Public FileTypes As String
+        ''' <summary>Set when parsing failed (ArchiveFile is then Nothing).</summary>
+        Public ErrorMessage As String
     End Structure
 
     Public Function ParseMissionArchive(ByVal FileName As String) As MissionInfo
@@ -50,7 +52,7 @@ Public Module MissionArchiveParser
             Dim alMisNums As New ArrayList
             Dim fileTypes As New List(Of String)
 
-            mi.InstallDirName = New Regex("[^a-z0-9]", RegexOptions.IgnoreCase).Replace(mi.ArchiveFile.Name.Replace(mi.ArchiveFile.Extension, ""), "")
+            mi.InstallDirName = New Regex("[^a-z0-9]", RegexOptions.IgnoreCase).Replace(Path.GetFileNameWithoutExtension(mi.ArchiveFile.Name), "")
             If mi.InstallDirName.Length > 30 Then mi.InstallDirName = mi.InstallDirName.Substring(0, 30)
 
             Using zs As New SevenZipExtractor(FileName)
@@ -157,8 +159,8 @@ Public Module MissionArchiveParser
 
             Return mi
         Catch ex As Exception
-            MsgBox(ex.Message & vbCrLf & ex.StackTrace)
-            Return Nothing
+            ' No MsgBox here: this runs on a background thread during Sync. Callers check ArchiveFile/ErrorMessage.
+            Return New MissionInfo With {.ErrorMessage = ex.ToString}
         End Try
     End Function
 

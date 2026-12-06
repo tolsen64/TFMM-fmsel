@@ -7,7 +7,9 @@ Public Class dlgSettings
     Dim tmpLstFMDirs As List(Of String)
 
     Private Sub OK_Button_Click(ByVal sender As System.Object, ByVal e As System.EventArgs) Handles OK_Button.Click
-        fmselCfg.lstFMDirs = tmpLstFMDirs
+        ' Update the existing list in place: plugins hold a reference to it.
+        fmselCfg.lstFMDirs.Clear()
+        fmselCfg.lstFMDirs.AddRange(tmpLstFMDirs)
         OpenMissionNotesDefault = chkOpenMissionNotesDefault.Checked
         ReturnToTFMMDefault = chkReturnToTFMMDefault.Checked
         MaxCashDefault = chkMaxCashDefault.Checked
@@ -41,7 +43,7 @@ Public Class dlgSettings
         txtGameExeT1.Text = T1GameExe
         txtGameExeT2.Text = T2GameExe
         txtGameExeT3.Text = T3GameExe
-        tmpLstFMDirs = fmselCfg.lstFMDirs
+        tmpLstFMDirs = New List(Of String)(fmselCfg.lstFMDirs)    'a copy, so Cancel discards changes
         lstFMDirs.DataSource = tmpLstFMDirs
         chkOpenMissionNotesDefault.Checked = OpenMissionNotesDefault
         chkReturnToTFMMDefault.Checked = ReturnToTFMMDefault

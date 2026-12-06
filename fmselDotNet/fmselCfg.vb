@@ -37,7 +37,7 @@ Module fmselCfg
         If File.Exists(cfgFile) Then
             Using sr As New StreamReader(cfgFile)
                 Do Until sr.EndOfStream
-                    Dim s As String() = sr.ReadLine.Split("="c)
+                    Dim s As String() = sr.ReadLine.Split(New Char() {"="c}, 2)    'paths may contain "="
                     If s.Length > 1 Then
                         Select Case s(0)
                             Case "OpenMissionNotesDefault" : OpenMissionNotesDefault = CBool(s(1))

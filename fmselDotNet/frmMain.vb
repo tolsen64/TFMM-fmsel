@@ -130,7 +130,11 @@ Public Class frmMain
                 Plugin.FMFolders = lstFMDirs
                 Plugin.ParseMissionCallback = Sub(s As String)
                                                   Dim mi As BoycoT.TFMM.MissionInfo = ParseMissionFile(s).Result
-                                                  MsgBox(mi.Title)
+                                                  If mi.ArchiveFile IsNot Nothing AndAlso mi.rowid > 0 Then
+                                                      AddDataRow(mi)                  'show the new mission without a restart
+                                                      lst.Add(mi.ArchiveFile.Name)    'plugin's "hide existing" uses this list
+                                                  End If
+                                                  MsgBox(If(String.IsNullOrEmpty(mi.Title), Path.GetFileName(s), mi.Title))
                                               End Sub
 
                 _Plugins.Add(Plugin.PluginName, Plugin)
@@ -185,7 +189,13 @@ Public Class frmMain
                 File.Copy(.FullName.bak, .FullName, True)
             ElseIf File.Exists(.FullName) Then
                 If File.Exists(.FullName.tfmm) Then
-                    File.Delete(.FullName)
+                    If ContainsOnlyTfmmSettings(.FullName) Then
+                        File.Delete(.FullName)      'TFMM created it, remove it again
+                    Else
+                        ' Someone has put their own settings in since: it's theirs now, back it up instead.
+                        File.Delete(.FullName.tfmm)
+                        File.Copy(.FullName, .FullName.bak, True)
+                    End If
                 Else
                     File.Copy(.FullName, .FullName.bak, True)
                 End If
@@ -194,6 +204,18 @@ Public Class frmMain
             End If
         End With
     End Sub
+
+    ''' <summary>
+    ''' True if every line in the file is one TFMM writes itself (cash_bonus / starting_mission).
+    ''' </summary>
+    Private Function ContainsOnlyTfmmSettings(Filename As String) As Boolean
+        For Each line As String In File.ReadAllLines(Filename)
+            Dim t As String = line.Trim.ToLowerInvariant
+            If t = "" Then Continue For
+            If Not (t.StartsWith("cash_bonus ") OrElse t.StartsWith("starting_mission ")) Then Return False
+        Next
+        Return True
+    End Function
 
     Private Sub txtFilter_Enter(sender As Object, e As EventArgs) Handles txtFilter.Enter
         txtFilter.BackColor = Drawing.Color.LightYellow
@@ -355,8 +377,8 @@ Public Class frmMain
         End If
 
         With New FileInfo(sourceZip)
-            If File.Exists(.FullName.Replace(.Extension, ".saves")) Then
-                Using sze As New SevenZipExtractor(.FullName.Replace(.Extension, ".saves"))
+            If File.Exists(Path.ChangeExtension(.FullName, ".saves")) Then
+                Using sze As New SevenZipExtractor(Path.ChangeExtension(.FullName, ".saves"))
                     sze.ExtractArchive(Path.Combine(destFldr, If(GameVersion = "T3", "SaveGames", "")))
                 End Using
             End If
@@ -395,7 +417,7 @@ Public Class frmMain
         If lst.Count > 0 Then
             With New SevenZipCompressor(Path.Combine(AppPath, "tmp.zip"))
                 .ArchiveFormat = OutArchiveFormat.SevenZip
-                .CompressFiles(Path.Combine(GetGridValue(cols.Directory), savfi.Name.Replace(savfi.Extension, ".saves")), lst.ToArray)
+                .CompressFiles(Path.Combine(GetGridValue(cols.Directory), Path.ChangeExtension(savfi.Name, ".saves")), lst.ToArray)
             End With
         End If
     End Sub
@@ -487,6 +509,19 @@ Public Class frmMain
                             pbSyncProg.Visible = False
                             lblSyncProg.Visible = False
                             btnSync.Visible = True
+                            For Each kv As KeyValuePair(Of Integer, FileInfo) In e.MovedFiles
+                                For Each dr As DataRow In dtMissions.Select("rowid=" & kv.Key)
+                                    dr("Filename") = kv.Value.Name
+                                    dr("Directory") = kv.Value.DirectoryName
+                                    dr("FileSize") = kv.Value.Length
+                                Next
+                            Next
+                            For Each rowid As Integer In e.RemovedRowIds
+                                For Each dr As DataRow In dtMissions.Select("rowid=" & rowid)
+                                    dr.Delete()
+                                Next
+                            Next
+                            dtMissions.AcceptChanges()
                             UpdateCounts()
                             ' Remove first so the save handler can never end up attached twice.
                             RemoveHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
@@ -536,9 +571,9 @@ Public Class frmMain
             Case cols.Ver
                 e.Value = If(My.Resources.ResourceManager.GetObject(e.Value & vbNullString), My.Resources.err)
             Case cols.FileSize
-                e.Value = FormatFileSize(e.Value)
+                e.Value = If(e.Value Is Nothing OrElse IsDBNull(e.Value), "", FormatFileSize(CLng(e.Value)))
             Case cols.Released
-                If e.Value IsNot Nothing Then
+                If e.Value IsNot Nothing AndAlso Not IsDBNull(e.Value) Then
                     If IsDate(e.Value.ToString) Then
                         e.Value = CDate(e.Value).ToString("d", CultureInfo.CurrentCulture)
                     End If

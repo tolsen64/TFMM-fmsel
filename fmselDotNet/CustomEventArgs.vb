@@ -8,4 +8,8 @@ Public Class SyncInfoEventArgs
     Public mi As map.MissionInfo
     ''' <summary>True on the single final event raised when a sync finishes (successfully or not).</summary>
     Public IsComplete As Boolean
+    ''' <summary>Completion event only: rows deleted from the DB because their archive is gone.</summary>
+    Public RemovedRowIds As New List(Of Integer)
+    ''' <summary>Completion event only: rows whose archive was found at a new location (rowid -> new file).</summary>
+    Public MovedFiles As New Dictionary(Of Integer, System.IO.FileInfo)
 End Class
