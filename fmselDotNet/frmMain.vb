@@ -104,11 +104,24 @@ Public Class frmMain
         Dim PluginDllDest As New FileInfo(Path.Combine(PluginPath, "PluginContracts.dll"))
 
         If Not Directory.Exists(PluginPath) Then Directory.CreateDirectory(PluginPath)
-        If Not PluginDllDest.Exists OrElse PluginDllDest.CreationTime < PluginDllSrc.CreationTime Then
-            PluginDllSrc.CopyTo(PluginDllDest.FullName)
+        ' Copy when missing or different. LastWriteTime survives a copy; CreationTime does not
+        ' change when a rebuild overwrites the source, so it never detected updates.
+        If PluginDllSrc.Exists AndAlso (Not PluginDllDest.Exists OrElse PluginDllDest.LastWriteTimeUtc <> PluginDllSrc.LastWriteTimeUtc) Then
+            Try
+                PluginDllSrc.CopyTo(PluginDllDest.FullName, True)
+            Catch ex As Exception
+                log("Could not update " & PluginDllDest.FullName & ": " & ex.Message)
+            End Try
         End If
 
-        Dim Plugins As ICollection(Of IPlugin) = PluginLoader(Of IPlugin).LoadPlugins(PluginPath, "TFMM Plugin")
+        Dim Plugins As ICollection(Of IPlugin) = Nothing
+        Try
+            Plugins = PluginLoader(Of IPlugin).LoadPlugins(PluginPath, "TFMM Plugin")
+        Catch ex As Exception
+            log("Loading plugins failed: " & ex.ToString)
+            Exit Sub
+        End Try
+        If Plugins Is Nothing Then Exit Sub
         Dim lst As New List(Of String)(dtMissions.AsEnumerable.Select(Function(row) CType(row("FileName"), String)))
         If Plugins.Count > 0 Then
             For Each Plugin As IPlugin In Plugins
@@ -197,7 +210,8 @@ Public Class frmMain
         If Not ViewAllMissions Then fltr = "(Ver = '" & GameVersion & "') AND " & fltr
         If ss.Count > 0 Then
             For Each s As String In ss
-                fltr &= "(Filename LIKE '%" & s.SQLify & "%' OR MissionName LIKE '%" & s.SQLify & "%' OR Author LIKE '%" & s.SQLify & "%' OR FileTypes LIKE '%" & s & "%') AND "
+                Dim t As String = s.EscapeLike
+                fltr &= "(Filename LIKE '%" & t & "%' OR MissionName LIKE '%" & t & "%' OR Author LIKE '%" & t & "%' OR FileTypes LIKE '%" & t & "%') AND "
             Next
         Else
             fltr &= "1=1"
@@ -230,46 +244,65 @@ Public Class frmMain
         End With
     End Sub
 
+    Private _installing As Boolean = False
+
     Private Async Sub btnPlay_ButtonClick(sender As Object, e As EventArgs) Handles btnPlay.ButtonClick, mnuPlayFanMission.Click, cmnuPlayFanMission.Click
         Dim name As String = If(TypeOf sender Is ToolStripSplitButton, CType(sender, ToolStripSplitButton).Name, CType(sender, ToolStripMenuItem).Name)
         log("btnPlay_ButtonClick (" & name & ")")
+        If _installing Then Exit Sub
         gridFMs.EndEdit()
-        Await Task.Run(Sub()
-                           If gridFMs.SelectedCells.Count > 0 Then
-                               With CType(gridFMs.Rows.Item(gridFMs.SelectedCells(0).RowIndex), DataGridViewRow)
-                                   If .Cells(cols.Ver).Value = GameVersion Then
-                                       If cbOpenMissionNotes.Checked Then OpenMissionNotes(lastRowId)
-                                       Dim sourceZip As String = Path.Combine(.Cells(cols.Directory).Value.ToString, .Cells(cols.FileName).Value.ToString)
-                                       Dim destFldr As String = Path.Combine(FMRootPath, .Cells(cols.InstallFolder).Value.ToString)
-                                       If Not Directory.Exists(destFldr) Then
-                                           If File.Exists(sourceZip) Then
-                                               Try
-                                                   Directory.CreateDirectory(destFldr)
-                                                   UnzipMission(sourceZip, destFldr)
-                                               Catch ex As Exception
-                                                   If Directory.Exists(destFldr) Then
-                                                       Directory.Delete(destFldr, True)
-                                                   End If
-                                                   MsgBox("Error launching fan mission. Error was: " & ex.Message)
-                                                   Exit Sub
-                                               End Try
-                                           Else
-                                               MsgBox("Source zip file not found. Can't launch fan mission.", MsgBoxStyle.Critical)
-                                               Exit Sub
-                                           End If
-                                       End If
-                                       MakeBakup(Path.Combine(destFldr, UserCfg))
-                                       ApplyMaxCash(Path.Combine(destFldr, UserCfg))
-                                       SelectedFM = .Cells(cols.InstallFolder).Value.ToString
-                                       RunAfterGameExit = cbReturnToTFMM.Checked
-                                       FMSelReturnValue = eFMSelReturn.kSelFMRet_OK
-                                       Close()
-                                   Else
-                                       MsgBox("The selected mission is a " & .Cells(cols.Ver).Value.ToString & " mission. It cannot run in " & GameName, MsgBoxStyle.Information)
-                                   End If
-                               End With
-                           End If
-                       End Sub)
+        If gridFMs.SelectedCells.Count = 0 Then Exit Sub
+
+        ' Read everything from the UI here, on the UI thread.
+        Dim row As DataGridViewRow = GetSelectedGridRow()
+        Dim ver As String = row.Cells(cols.Ver).Value.ToString
+        If ver <> GameVersion Then
+            MsgBox("The selected mission is a " & ver & " mission. It cannot run in " & GameName, MsgBoxStyle.Information)
+            Exit Sub
+        End If
+        Dim installFolder As String = row.Cells(cols.InstallFolder).Value.ToString
+        Dim sourceZip As String = Path.Combine(row.Cells(cols.Directory).Value.ToString, row.Cells(cols.FileName).Value.ToString)
+        Dim destFldr As String = Path.Combine(FMRootPath, installFolder)
+
+        If cbOpenMissionNotes.Checked Then OpenMissionNotes(lastRowId)
+
+        If Not Directory.Exists(destFldr) Then
+            If Not File.Exists(sourceZip) Then
+                MsgBox("Source zip file not found. Can't launch fan mission.", MsgBoxStyle.Critical)
+                Exit Sub
+            End If
+            _installing = True
+            Try
+                Directory.CreateDirectory(destFldr)
+                Await Task.Run(Sub() UnzipMission(sourceZip, destFldr))   'only the slow part runs in the background
+            Catch ex As Exception
+                log("Install failed for " & sourceZip & ": " & ex.ToString)
+                Try
+                    If Directory.Exists(destFldr) Then Directory.Delete(destFldr, True)
+                Catch
+                End Try
+                MsgBox("Error launching fan mission. Error was: " & ex.Message, MsgBoxStyle.Critical)
+                Exit Sub
+            Finally
+                _installing = False
+                lblSyncProg.Visible = False
+                pbSyncProg.Visible = False
+                btnSync.Visible = True
+            End Try
+        End If
+
+        Try
+            MakeBakup(Path.Combine(destFldr, UserCfg))
+            ApplyMaxCash(Path.Combine(destFldr, UserCfg))
+            SelectedFM = installFolder      'throws if it doesn't fit the game's buffer
+        Catch ex As Exception
+            log("Launch failed for " & installFolder & ": " & ex.ToString)
+            MsgBox("Can't launch fan mission. " & ex.Message, MsgBoxStyle.Critical)
+            Exit Sub
+        End Try
+        RunAfterGameExit = cbReturnToTFMM.Checked
+        FMSelReturnValue = eFMSelReturn.kSelFMRet_OK
+        Close()
     End Sub
 
     Private UnzipDestFolder As String = ""
@@ -279,6 +312,7 @@ Public Class frmMain
 
         ToolStrip1.BeginInvoke(Sub()
                                    lblSyncProg.Text = "Preparing to install fan mission."
+                                   pbSyncProg.Maximum = 100
                                    pbSyncProg.Value = 0
                                    pbSyncProg.Visible = True
                                    lblSyncProg.Visible = True
@@ -419,7 +453,8 @@ Public Class frmMain
         Dim MissionIndex As Integer = e.ClickedItem.Text.Substring(0, 2).Trim
         gridFMs.EndEdit()
         ApplyMaxCash(Path.Combine(GamePath, UserCfg))
-        Dim UserCfgData As String = File.ReadAllText(Path.Combine(GamePath, UserCfg))
+        Dim UserCfgPath As String = Path.Combine(GamePath, UserCfg)
+        Dim UserCfgData As String = If(File.Exists(UserCfgPath), File.ReadAllText(UserCfgPath), "")
         UserCfgData = "starting_mission " & MissionIndex & vbCrLf & UserCfgData
         File.WriteAllText(Path.Combine(GamePath, UserCfg), UserCfgData)
         FMSelReturnValue = eFMSelReturn.kSelFMRet_Cancel
@@ -718,13 +753,13 @@ Public Class frmMain
             End Select
         End If
         ToolStrip1.BeginInvoke(Sub()
-                                   pbSyncProg.Value = CInt(e.PercentDone)
+                                   pbSyncProg.Value = Math.Max(0, Math.Min(100, CInt(e.PercentDone)))
                                End Sub)
     End Sub
 
     Private Sub sze_FileExtractionStarted(sender As Object, e As FileInfoEventArgs) 'Handles sze.FileExtractionStarted
         ToolStrip1.BeginInvoke(Sub()
-                                   pbSyncProg.Value = CInt(e.PercentDone)
+                                   pbSyncProg.Value = Math.Max(0, Math.Min(100, CInt(e.PercentDone)))
                                    lblSyncProg.Text = e.FileInfo.FileName
                                End Sub)
     End Sub
@@ -771,6 +806,8 @@ Public Class frmMain
         Dim p As Point = gridFMs.PointToClient(New Point(e.X, e.Y))
         dropIndex = gridFMs.HitTest(p.X, p.Y).RowIndex
         e.Effect = DragDropEffects.None
+        ' Dropped on a header, empty space, or onto itself: nothing to copy.
+        If dragIndex < 0 OrElse dropIndex < 0 OrElse dragIndex = dropIndex Then Exit Sub
         If MsgBox("Copy meta data from " & gridFMs.Item(cols.FileName, dragIndex).Value.ToString & " to " & gridFMs.Item(cols.FileName, dropIndex).Value.ToString & "?", MsgBoxStyle.YesNo Or MsgBoxStyle.Question) = MsgBoxResult.Yes Then
             Dim dragRow As DataRow = dtMissions.Select("rowid=" & gridFMs.Item(cols.id, dragIndex).Value)(0)
             Dim dropRow As DataRow = dtMissions.Select("rowid=" & gridFMs.Item(cols.id, dropIndex).Value)(0)

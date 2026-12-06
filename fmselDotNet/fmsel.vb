@@ -1,11 +1,27 @@
 ﻿Imports System.Runtime.InteropServices
-Imports System.Text.Encoding
 Imports System.IO
 Imports System.Reflection
 
 Public Module fmsel
 
     Private FMSelData As sFMSelectorData
+    Private _gameVersionRaw As String = ""
+
+    ''' <summary>
+    ''' Copies value into a game-owned buffer of bufferSize bytes as a NUL-terminated ANSI string.
+    ''' Throws instead of overrunning the buffer (which would corrupt the game's memory).
+    ''' </summary>
+    Private Sub WriteNativeString(dest As IntPtr, bufferSize As Integer, value As String, what As String)
+        If dest = IntPtr.Zero OrElse bufferSize <= 0 Then
+            WriteLog($"{what}: no buffer supplied by the game, value not written.")
+            Exit Sub
+        End If
+        Dim bytes As Byte() = System.Text.Encoding.Default.GetBytes(If(value, "") & ChrW(0))
+        If bytes.Length > bufferSize Then
+            Throw New ArgumentException($"{what} is too long for the game ({bytes.Length - 1} characters, maximum {bufferSize - 1}): {value}")
+        End If
+        Marshal.Copy(bytes, 0, dest, bytes.Length)
+    End Sub
 
     Public Enum eFMSelReturn
         kSelFMRet_OK = 0        ' run selected FM 'data->sName' (0-len string to run without an FM)
@@ -17,7 +33,9 @@ Public Module fmsel
     Public Structure sFMSelectorData
         Public nStructSize As Integer
 
-        Public sGameVersion As String
+        ' const char* owned by the game. Kept as IntPtr so the marshaler never allocates/frees
+        ' a replacement string when the struct is copied back to the game.
+        Public sGameVersion As IntPtr
 
         ' supplied initial FM root path (the FM Selector may change this)
         Public sRootPath As IntPtr
@@ -46,6 +64,7 @@ Public Module fmsel
     <DllExport(CallingConvention:=CallingConvention.Cdecl, ExportName:="SelectFM")>
     Public Function SelectFM(ByRef data As sFMSelectorData) As Int32
         FMSelData = data
+        _gameVersionRaw = If(Marshal.PtrToStringAnsi(data.sGameVersion), "")
 
         ' Our form must be opened in a separate thread set to Single-Threaded Apartment state.
         ' this is necessary for common dialogs and DragDrop operations to function.
@@ -146,8 +165,7 @@ Public Module fmsel
             Return Marshal.PtrToStringAnsi(FMSelData.sName)
         End Get
         Set(value As String)
-            Dim sName As Byte() = ASCII.GetBytes(value & Chr(0))   'folder name of mission to play
-            Marshal.Copy(sName, 0, FMSelData.sName, sName.Length)
+            WriteNativeString(FMSelData.sName, FMSelData.nMaxNameLen, value, "Mission folder name")
         End Set
     End Property
 
@@ -157,7 +175,7 @@ Public Module fmsel
     ''' <returns></returns>
     Public ReadOnly Property GameVersionRaw As String
         Get
-            Return FMSelData.sGameVersion
+            Return _gameVersionRaw
         End Get
     End Property
 
@@ -167,11 +185,11 @@ Public Module fmsel
     ''' <returns></returns>
     Public ReadOnly Property GameVersion As String
         Get
-            If FMSelData.sGameVersion.StartsWith("System Shock 2") Then
+            If _gameVersionRaw.StartsWith("System Shock 2") Then
                 Return "SS2"
-            ElseIf FMSelData.sGameVersion.StartsWith("Thief 3") Then
+            ElseIf _gameVersionRaw.StartsWith("Thief 3") Then
                 Return "T3"
-            ElseIf FMSelData.sGameVersion.StartsWith("Thief 2") Then
+            ElseIf _gameVersionRaw.StartsWith("Thief 2") Then
                 If File.Exists(Path.Combine(GamePath, "DARKINST.CFG")) Then
                     Return "T2"
                 Else
@@ -217,8 +235,7 @@ Public Module fmsel
         End Get
         Set(value As String)
             If Not IsDebug Then
-                Dim tmp As Byte() = ASCII.GetBytes(value)
-                Marshal.Copy(tmp, 0, FMSelData.sRootPath, tmp.Length)
+                WriteNativeString(FMSelData.sRootPath, FMSelData.nMaxRootLen, value, "FM root path")
             End If
         End Set
     End Property
@@ -242,8 +259,7 @@ Public Module fmsel
             Return Marshal.PtrToStringAnsi(FMSelData.sName)
         End Get
         Set(value As String)
-            Dim tmp As Byte() = ASCII.GetBytes(value)
-            Marshal.Copy(tmp, 0, FMSelData.sName, tmp.Length)
+            WriteNativeString(FMSelData.sName, FMSelData.nMaxNameLen, value, "Mission folder name")
         End Set
     End Property
 
@@ -289,8 +305,7 @@ Public Module fmsel
             Return Marshal.PtrToStringAnsi(FMSelData.sModExcludePaths)
         End Get
         Set(value As String)
-            Dim tmp As Byte() = ASCII.GetBytes(value)
-            Marshal.Copy(tmp, 0, FMSelData.sModExcludePaths, tmp.Length)
+            WriteNativeString(FMSelData.sModExcludePaths, FMSelData.nMaxModExcludeLen, value, "Mod exclude paths")
         End Set
     End Property
 
@@ -313,8 +328,7 @@ Public Module fmsel
             Return Marshal.PtrToStringAnsi(FMSelData.sLanguage)
         End Get
         Set(value As String)
-            Dim tmp As Byte() = ASCII.GetBytes(value)
-            Marshal.Copy(tmp, 0, FMSelData.sLanguage, tmp.Length)
+            WriteNativeString(FMSelData.sLanguage, FMSelData.nLanguageLen, value, "FM language")
         End Set
     End Property
 

@@ -7,7 +7,7 @@ Module Module1
 
         Dim FMSelData As New sFMSelectorData
         With FMSelData
-            .sGameVersion = "Thief 2"
+            .sGameVersion = Runtime.InteropServices.Marshal.StringToHGlobalAnsi("Thief 2")   'the game passes a const char*
 
         End With
         FMRootPath = "C:\Users\TROM\2TB\Galaxy\InstalledFMs\T2\"

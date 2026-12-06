@@ -125,6 +125,23 @@ Module tfmsGlobals
         Return value
     End Function
 
+    ''' <summary>
+    ''' Escapes a search term for a DataView RowFilter LIKE clause: quotes are doubled and the
+    ''' wildcard/bracket characters * % [ ] are wrapped in brackets so they match literally.
+    ''' </summary>
+    <Extension()>
+    Function EscapeLike(value As String) As String
+        Dim sb As New System.Text.StringBuilder
+        For Each c As Char In If(value, "")
+            Select Case c
+                Case "["c, "]"c, "*"c, "%"c : sb.Append("["c).Append(c).Append("]"c)
+                Case "'"c : sb.Append("''")
+                Case Else : sb.Append(c)
+            End Select
+        Next
+        Return sb.ToString
+    End Function
+
     <Extension()>
     Function bak(Filename As String) As String
         Return Filename & ".bak"
