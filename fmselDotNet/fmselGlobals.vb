@@ -21,6 +21,30 @@ Module tfmsGlobals
         Hash
     End Enum
 
+    Private ReadOnly _logLock As New Object
+
+    ''' <summary>
+    ''' Folder that holds the daily log files.
+    ''' </summary>
+    Public ReadOnly Property LogDir As String
+        Get
+            Return Path.Combine(GetDLLPath, "Logs")
+        End Get
+    End Property
+
+    ''' <summary>
+    ''' Thread-safe logging. Never throws: logging must not be able to crash the game.
+    ''' </summary>
+    Public Sub WriteLog(msg As String)
+        Try
+            SyncLock _logLock
+                Directory.CreateDirectory(LogDir)
+                File.AppendAllText(Path.Combine(LogDir, $"{Now:yyyy-MM-dd}.log"), $"{Now:hh:mm:ss tt} - {msg}{vbCrLf}")
+            End SyncLock
+        Catch
+        End Try
+    End Sub
+
     Public Function GetDLLPath() As String
         GetDLLPath = New FileInfo(New Uri(Reflection.Assembly.GetExecutingAssembly().CodeBase).LocalPath).DirectoryName
     End Function

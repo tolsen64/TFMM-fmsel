@@ -59,15 +59,38 @@ Public Module fmsel
         Return FMSelReturnValue
     End Function
 
+    Private _handlersInstalled As Boolean = False
+
     Private Sub ShowMainWindow()
-        ' This is necessary when our DLL is not installed in the same folder as the game.
-        If AppPath <> GamePath Then
-            AddHandler AppDomain.CurrentDomain.AssemblyResolve, AddressOf CurrentDomain_AssemblyResolve
+        If Not _handlersInstalled Then
+            ' This is necessary when our DLL is not installed in the same folder as the game.
+            If AppPath <> GamePath Then
+                AddHandler AppDomain.CurrentDomain.AssemblyResolve, AddressOf CurrentDomain_AssemblyResolve
+            End If
+            ' Log anything that escapes, instead of the game silently disappearing.
+            AddHandler AppDomain.CurrentDomain.UnhandledException, AddressOf CurrentDomain_UnhandledException
+            AddHandler System.Windows.Forms.Application.ThreadException, AddressOf Application_ThreadException
+            _handlersInstalled = True
         End If
-        'AddHandler AppDomain.CurrentDomain.UnhandledException, AddressOf CurrentDomain_UnhandledException
+
+        ' Route UI-thread exceptions (incl. Async Sub event handlers) to Application_ThreadException
+        ' so a bug cancels that one action instead of taking the game down.
+        Try
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException, True)
+        Catch ex As InvalidOperationException
+            WriteLog("SetUnhandledExceptionMode: " & ex.Message)
+        End Try
+
         With New frmMain
             .ShowDialog()
         End With
+    End Sub
+
+    Private Sub Application_ThreadException(sender As Object, e As Threading.ThreadExceptionEventArgs)
+        WriteLog("Unhandled UI exception: " & e.Exception.ToString)
+        MsgBox("TFMM hit an unexpected error and that action was cancelled." & vbCrLf & vbCrLf &
+               e.Exception.GetBaseException.Message & vbCrLf & vbCrLf &
+               "Details were written to the Logs folder.", MsgBoxStyle.Exclamation, "TFMM")
     End Sub
 
     Private Function CurrentDomain_AssemblyResolve(sender As Object, args As ResolveEventArgs) As Assembly
@@ -81,9 +104,12 @@ Public Module fmsel
     End Function
 
     Private Sub CurrentDomain_UnhandledException(sender As Object, e As UnhandledExceptionEventArgs)
-        Dim ex As Exception = CType(e.ExceptionObject, Exception).GetBaseException
-        If e.IsTerminating Then
-            MsgBox("IsTerminating: " & e.IsTerminating.ToString & vbCrLf & vbCrLf & "Message: " & ex.Message & vbCrLf & vbCrLf & "Source: " & ex.Source & vbCrLf & vbCrLf & "Stack: " & ex.StackTrace)
+        Dim ex As Exception = TryCast(e.ExceptionObject, Exception)
+        WriteLog("Unhandled exception (IsTerminating=" & e.IsTerminating & "): " & If(ex IsNot Nothing, ex.ToString, CStr(e.ExceptionObject)))
+        If e.IsTerminating AndAlso ex IsNot Nothing Then
+            MsgBox("TFMM crashed and the game has to close." & vbCrLf & vbCrLf &
+                   ex.GetBaseException.Message & vbCrLf & vbCrLf &
+                   "Details were written to the Logs folder.", MsgBoxStyle.Critical, "TFMM")
         End If
     End Sub
 

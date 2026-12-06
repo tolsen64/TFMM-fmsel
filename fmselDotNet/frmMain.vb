@@ -379,13 +379,29 @@ Public Class frmMain
     Private Sub btnUninstallFanMission_Click(sender As Object, e As EventArgs) Handles btnUninstallFanMission.Click, mnuUninstallFanMission.Click, cmnuUninstallFanMission.Click
         Dim name As String = If(TypeOf sender Is ToolStripSplitButton, CType(sender, ToolStripSplitButton).Name, CType(sender, ToolStripMenuItem).Name)
         log("btnUninstallFanMission_Click (" & name & ")")
+        If gridFMs.SelectedCells.Count = 0 Then Exit Sub
+
         Dim MissionName As String = GetGridValue(cols.MissionName)
         If MissionName = "" Then MissionName = GetGridValue(cols.FileName)
-        If MsgBox("Uninstall " & MissionName & "?", MsgBoxStyle.Question Or MsgBoxStyle.YesNo) = MsgBoxResult.Yes Then
-            ZipSaves()
+        Dim InstPath As String = Path.Combine(FMRootPath, GetGridValue(cols.InstallFolder))
+
+        If Not Directory.Exists(InstPath) Then
+            MsgBox(MissionName & " is not installed.", MsgBoxStyle.Information)
+            SetMenuChoices()
+            Exit Sub
         End If
-        Directory.Delete(Path.Combine(FMRootPath, GetGridValue(cols.InstallFolder)), True)
-        MsgBox(MissionName & " is uninstalled.", MsgBoxStyle.Information)
+
+        If MsgBox("Uninstall " & MissionName & "?", MsgBoxStyle.Question Or MsgBoxStyle.YesNo) <> MsgBoxResult.Yes Then Exit Sub
+
+        Try
+            ZipSaves()      'if the saves can't be backed up, don't delete anything
+            Directory.Delete(InstPath, True)
+            MsgBox(MissionName & " is uninstalled.", MsgBoxStyle.Information)
+        Catch ex As Exception
+            log("Uninstall failed for " & InstPath & ": " & ex.ToString)
+            MsgBox("Could not uninstall " & MissionName & "." & vbCrLf & vbCrLf & ex.Message, MsgBoxStyle.Critical)
+        End Try
+        SetMenuChoices()
     End Sub
 
     Private Sub btnPlayOriginalMissions_Click(sender As Object, e As EventArgs) Handles btnPlayOriginalMissions.Click, mnuPlayOriginalMissions.Click, cmnuPlayOriginalMissions.Click
@@ -429,27 +445,28 @@ Public Class frmMain
     'End Sub
 
     Private Sub SyncInfoEventHandler(sender As Object, e As SyncInfoEventArgs)
-        log("SyncInfoEventHandler")
-        If e.Index < e.FileCount - 1 Then
-            ToolStrip1.BeginInvoke(Sub()
-                                       btnSync.Visible = False
-                                       pbSyncProg.Visible = True
-                                       pbSyncProg.Maximum = e.FileCount - 1
-                                       pbSyncProg.Value = If(e.Index < 0, 0, e.Index)
-                                       lblSyncProg.Visible = True
-                                       lblSyncProg.Text = "(" & e.Index + 1 & " of " & e.FileCount & ") " & e.Filename
-                                       AddDataRow(e.mi)
-                                       UpdateCounts()
-                                   End Sub)
+        If IsDisposed OrElse Not IsHandleCreated Then Exit Sub
+        If e.IsComplete Then
+            log("Sync complete")
+            BeginInvoke(Sub()
+                            pbSyncProg.Visible = False
+                            lblSyncProg.Visible = False
+                            btnSync.Visible = True
+                            UpdateCounts()
+                            ' Remove first so the save handler can never end up attached twice.
+                            RemoveHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
+                            AddHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
+                        End Sub)
         Else
-            ToolStrip1.BeginInvoke(Sub()
-                                       pbSyncProg.Visible = False
-                                       lblSyncProg.Visible = False
-                                       btnSync.Visible = True
-                                       AddDataRow(e.mi)
-                                       UpdateCounts()
-                                       AddHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
-                                   End Sub)
+            BeginInvoke(Sub()
+                            btnSync.Visible = False
+                            pbSyncProg.Visible = True
+                            pbSyncProg.Maximum = Math.Max(e.FileCount, 1)
+                            pbSyncProg.Value = Math.Min(e.Index + 1, pbSyncProg.Maximum)
+                            lblSyncProg.Visible = True
+                            lblSyncProg.Text = "(" & (e.Index + 1) & " of " & e.FileCount & ") " & e.Filename
+                            AddDataRow(e.mi)    'no-op when e.mi is empty
+                        End Sub)
         End If
     End Sub
 
@@ -697,7 +714,7 @@ Public Class frmMain
         If GameVersion <> "T3" Then    'no decoding necessary for TDS
             Dim fi As New FileInfo(Path.Combine(UnzipDestFolder, e.FileInfo.FileName))
             Select Case fi.Extension.ToLower
-                Case ".mp3", ".ogg" : ConvertToWav(fi)
+                Case ".mp3", ".ogg" : If Not ConvertToWav(fi) Then log("ffmpeg could not convert " & fi.FullName)
             End Select
         End If
         ToolStrip1.BeginInvoke(Sub()
@@ -767,18 +784,12 @@ Public Class frmMain
         End If
     End Sub
 
-    Private Shared ReadOnly _syncObject = New Object
-    Private Shared ReadOnly logDir = Path.Combine(GetDLLPath, "Logs")
-
     ''' <summary>
     ''' Thread-Safe logging
     ''' </summary>
     ''' <param name="msg">The message to insert into the log file.</param>
     Private Sub log(msg As String)
-        SyncLock _syncObject
-            Dim logFileName As String = $"{Now:yyyy-MM-dd}.log"
-            File.AppendAllText(Path.Combine(logDir, logFileName), $"{Now:hh:mm:ss tt} - {msg}{vbCrLf}")
-        End SyncLock
+        WriteLog(msg)
     End Sub
 
 #End Region
