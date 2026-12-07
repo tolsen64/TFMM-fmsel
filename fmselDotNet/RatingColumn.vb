@@ -25,7 +25,9 @@ Public Class RatingCell
 
         Protected Overrides Function GetFormattedValue(value As Object, rowIndex As Integer, ByRef cellStyle As DataGridViewCellStyle, valueTypeConverter As TypeConverter, formattedValueTypeConverter As TypeConverter, context As DataGridViewDataErrorContexts) As Object
             ' Convert integer to star images 
-            Return starImages(CInt(value))
+            Dim stars As Integer = 0
+            If value IsNot Nothing AndAlso Not IsDBNull(value) Then Integer.TryParse(value.ToString, stars)
+            Return starImages(Math.Max(0, Math.Min(5, stars)))
         End Function
 
         Public Overrides ReadOnly Property DefaultNewRowValue() As Object
@@ -85,10 +87,7 @@ Public Class RatingCell
                     Return -1
                 Else
                     Dim oo As Integer = CInt(Math.Truncate(Math.Round(((CSng(mouseXRelativeToCell - imageXArea + 5) / CSng(IMAGEWIDTH)) * 5.0F), MidpointRounding.AwayFromZero)))
-                    If oo > 5 OrElse oo < 0 Then
-                        System.Diagnostics.Debugger.Break()
-                    End If
-                    Return oo
+                    Return Math.Max(0, Math.Min(5, oo))    'clamp instead of breaking into the debugger
                 End If
             Else
                 Return -1

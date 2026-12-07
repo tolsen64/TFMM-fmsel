@@ -1,11 +1,27 @@
 ﻿Imports System.Runtime.InteropServices
-Imports System.Text.Encoding
 Imports System.IO
 Imports System.Reflection
 
 Public Module fmsel
 
     Private FMSelData As sFMSelectorData
+    Private _gameVersionRaw As String = ""
+
+    ''' <summary>
+    ''' Copies value into a game-owned buffer of bufferSize bytes as a NUL-terminated ANSI string.
+    ''' Throws instead of overrunning the buffer (which would corrupt the game's memory).
+    ''' </summary>
+    Private Sub WriteNativeString(dest As IntPtr, bufferSize As Integer, value As String, what As String)
+        If dest = IntPtr.Zero OrElse bufferSize <= 0 Then
+            WriteLog($"{what}: no buffer supplied by the game, value not written.")
+            Exit Sub
+        End If
+        Dim bytes As Byte() = System.Text.Encoding.Default.GetBytes(If(value, "") & ChrW(0))
+        If bytes.Length > bufferSize Then
+            Throw New ArgumentException($"{what} is too long for the game ({bytes.Length - 1} characters, maximum {bufferSize - 1}): {value}")
+        End If
+        Marshal.Copy(bytes, 0, dest, bytes.Length)
+    End Sub
 
     Public Enum eFMSelReturn
         kSelFMRet_OK = 0        ' run selected FM 'data->sName' (0-len string to run without an FM)
@@ -17,7 +33,9 @@ Public Module fmsel
     Public Structure sFMSelectorData
         Public nStructSize As Integer
 
-        Public sGameVersion As String
+        ' const char* owned by the game. Kept as IntPtr so the marshaler never allocates/frees
+        ' a replacement string when the struct is copied back to the game.
+        Public sGameVersion As IntPtr
 
         ' supplied initial FM root path (the FM Selector may change this)
         Public sRootPath As IntPtr
@@ -46,6 +64,13 @@ Public Module fmsel
     <DllExport(CallingConvention:=CallingConvention.Cdecl, ExportName:="SelectFM")>
     Public Function SelectFM(ByRef data As sFMSelectorData) As Int32
         FMSelData = data
+        ' Reset per call: when the game calls back after exiting (Return to TFMM), closing the
+        ' window must quit the game, not relaunch the previous mission.
+        FMSelReturnValue = eFMSelReturn.kSelFMRet_ExitGame
+        _gameVersionRaw = If(Marshal.PtrToStringAnsi(data.sGameVersion), "")
+        WriteLog($"SelectFM in : version=""{_gameVersionRaw}"" structSize={data.nStructSize} (ours {Marshal.SizeOf(GetType(sFMSelectorData))}) " &
+                 $"root=""{PtrString(data.sRootPath)}"" (max {data.nMaxRootLen}) name=""{PtrString(data.sName)}"" (max {data.nMaxNameLen}) " &
+                 $"exitedGame={data.bExitedGame} runAfter={data.bRunAfterGame} gamePath=""{GamePath}""")
 
         ' Our form must be opened in a separate thread set to Single-Threaded Apartment state.
         ' this is necessary for common dialogs and DragDrop operations to function.
@@ -56,18 +81,47 @@ Public Module fmsel
         End With
 
         data = FMSelData
+        WriteLog($"SelectFM out: return={CInt(FMSelReturnValue)} ({FMSelReturnValue}) root=""{PtrString(data.sRootPath)}"" name=""{PtrString(data.sName)}"" " &
+                 $"runAfter={data.bRunAfterGame} modExclude=""{PtrString(data.sModExcludePaths)}"" language=""{PtrString(data.sLanguage)}""")
         Return FMSelReturnValue
     End Function
 
+    Private Function PtrString(p As IntPtr) As String
+        Return If(p = IntPtr.Zero, "<null>", Marshal.PtrToStringAnsi(p))
+    End Function
+
+    Private _handlersInstalled As Boolean = False
+
     Private Sub ShowMainWindow()
-        ' This is necessary when our DLL is not installed in the same folder as the game.
-        If AppPath <> GamePath Then
-            AddHandler AppDomain.CurrentDomain.AssemblyResolve, AddressOf CurrentDomain_AssemblyResolve
+        If Not _handlersInstalled Then
+            ' This is necessary when our DLL is not installed in the same folder as the game.
+            If AppPath <> GamePath Then
+                AddHandler AppDomain.CurrentDomain.AssemblyResolve, AddressOf CurrentDomain_AssemblyResolve
+            End If
+            ' Log anything that escapes, instead of the game silently disappearing.
+            AddHandler AppDomain.CurrentDomain.UnhandledException, AddressOf CurrentDomain_UnhandledException
+            AddHandler System.Windows.Forms.Application.ThreadException, AddressOf Application_ThreadException
+            _handlersInstalled = True
         End If
-        'AddHandler AppDomain.CurrentDomain.UnhandledException, AddressOf CurrentDomain_UnhandledException
+
+        ' Route UI-thread exceptions (incl. Async Sub event handlers) to Application_ThreadException
+        ' so a bug cancels that one action instead of taking the game down.
+        Try
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException, True)
+        Catch ex As InvalidOperationException
+            WriteLog("SetUnhandledExceptionMode: " & ex.Message)
+        End Try
+
         With New frmMain
             .ShowDialog()
         End With
+    End Sub
+
+    Private Sub Application_ThreadException(sender As Object, e As Threading.ThreadExceptionEventArgs)
+        WriteLog("Unhandled UI exception: " & e.Exception.ToString)
+        MsgBox("TFMM hit an unexpected error and that action was cancelled." & vbCrLf & vbCrLf &
+               e.Exception.GetBaseException.Message & vbCrLf & vbCrLf &
+               "Details were written to the Logs folder.", MsgBoxStyle.Exclamation, "TFMM")
     End Sub
 
     Private Function CurrentDomain_AssemblyResolve(sender As Object, args As ResolveEventArgs) As Assembly
@@ -81,9 +135,12 @@ Public Module fmsel
     End Function
 
     Private Sub CurrentDomain_UnhandledException(sender As Object, e As UnhandledExceptionEventArgs)
-        Dim ex As Exception = CType(e.ExceptionObject, Exception).GetBaseException
-        If e.IsTerminating Then
-            MsgBox("IsTerminating: " & e.IsTerminating.ToString & vbCrLf & vbCrLf & "Message: " & ex.Message & vbCrLf & vbCrLf & "Source: " & ex.Source & vbCrLf & vbCrLf & "Stack: " & ex.StackTrace)
+        Dim ex As Exception = TryCast(e.ExceptionObject, Exception)
+        WriteLog("Unhandled exception (IsTerminating=" & e.IsTerminating & "): " & If(ex IsNot Nothing, ex.ToString, CStr(e.ExceptionObject)))
+        If e.IsTerminating AndAlso ex IsNot Nothing Then
+            MsgBox("TFMM crashed and the game has to close." & vbCrLf & vbCrLf &
+                   ex.GetBaseException.Message & vbCrLf & vbCrLf &
+                   "Details were written to the Logs folder.", MsgBoxStyle.Critical, "TFMM")
         End If
     End Sub
 
@@ -120,8 +177,7 @@ Public Module fmsel
             Return Marshal.PtrToStringAnsi(FMSelData.sName)
         End Get
         Set(value As String)
-            Dim sName As Byte() = ASCII.GetBytes(value & Chr(0))   'folder name of mission to play
-            Marshal.Copy(sName, 0, FMSelData.sName, sName.Length)
+            WriteNativeString(FMSelData.sName, FMSelData.nMaxNameLen, value, "Mission folder name")
         End Set
     End Property
 
@@ -131,7 +187,7 @@ Public Module fmsel
     ''' <returns></returns>
     Public ReadOnly Property GameVersionRaw As String
         Get
-            Return FMSelData.sGameVersion
+            Return _gameVersionRaw
         End Get
     End Property
 
@@ -141,11 +197,11 @@ Public Module fmsel
     ''' <returns></returns>
     Public ReadOnly Property GameVersion As String
         Get
-            If FMSelData.sGameVersion.StartsWith("System Shock 2") Then
+            If _gameVersionRaw.StartsWith("System Shock 2") Then
                 Return "SS2"
-            ElseIf FMSelData.sGameVersion.StartsWith("Thief 3") Then
+            ElseIf _gameVersionRaw.StartsWith("Thief 3") Then
                 Return "T3"
-            ElseIf FMSelData.sGameVersion.StartsWith("Thief 2") Then
+            ElseIf _gameVersionRaw.StartsWith("Thief 2") Then
                 If File.Exists(Path.Combine(GamePath, "DARKINST.CFG")) Then
                     Return "T2"
                 Else
@@ -191,8 +247,7 @@ Public Module fmsel
         End Get
         Set(value As String)
             If Not IsDebug Then
-                Dim tmp As Byte() = ASCII.GetBytes(value)
-                Marshal.Copy(tmp, 0, FMSelData.sRootPath, tmp.Length)
+                WriteNativeString(FMSelData.sRootPath, FMSelData.nMaxRootLen, value, "FM root path")
             End If
         End Set
     End Property
@@ -216,8 +271,7 @@ Public Module fmsel
             Return Marshal.PtrToStringAnsi(FMSelData.sName)
         End Get
         Set(value As String)
-            Dim tmp As Byte() = ASCII.GetBytes(value)
-            Marshal.Copy(tmp, 0, FMSelData.sName, tmp.Length)
+            WriteNativeString(FMSelData.sName, FMSelData.nMaxNameLen, value, "Mission folder name")
         End Set
     End Property
 
@@ -263,8 +317,7 @@ Public Module fmsel
             Return Marshal.PtrToStringAnsi(FMSelData.sModExcludePaths)
         End Get
         Set(value As String)
-            Dim tmp As Byte() = ASCII.GetBytes(value)
-            Marshal.Copy(tmp, 0, FMSelData.sModExcludePaths, tmp.Length)
+            WriteNativeString(FMSelData.sModExcludePaths, FMSelData.nMaxModExcludeLen, value, "Mod exclude paths")
         End Set
     End Property
 
@@ -287,8 +340,7 @@ Public Module fmsel
             Return Marshal.PtrToStringAnsi(FMSelData.sLanguage)
         End Get
         Set(value As String)
-            Dim tmp As Byte() = ASCII.GetBytes(value)
-            Marshal.Copy(tmp, 0, FMSelData.sLanguage, tmp.Length)
+            WriteNativeString(FMSelData.sLanguage, FMSelData.nLanguageLen, value, "FM language")
         End Set
     End Property
 

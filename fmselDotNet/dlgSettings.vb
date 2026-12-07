@@ -7,7 +7,9 @@ Public Class dlgSettings
     Dim tmpLstFMDirs As List(Of String)
 
     Private Sub OK_Button_Click(ByVal sender As System.Object, ByVal e As System.EventArgs) Handles OK_Button.Click
-        fmselCfg.lstFMDirs = tmpLstFMDirs
+        ' Update the existing list in place: plugins hold a reference to it.
+        fmselCfg.lstFMDirs.Clear()
+        fmselCfg.lstFMDirs.AddRange(tmpLstFMDirs)
         OpenMissionNotesDefault = chkOpenMissionNotesDefault.Checked
         ReturnToTFMMDefault = chkReturnToTFMMDefault.Checked
         MaxCashDefault = chkMaxCashDefault.Checked
@@ -15,6 +17,10 @@ Public Class dlgSettings
         T1GameExe = txtGameExeT1.Text
         T2GameExe = txtGameExeT2.Text
         T3GameExe = txtGameExeT3.Text
+        SS2InstallDir = txtInstallDirSS2.Text.Trim
+        T1InstallDir = txtInstallDirT1.Text.Trim
+        T2InstallDir = txtInstallDirT2.Text.Trim
+        T3InstallDir = txtInstallDirT3.Text.Trim
         SaveFMSelCfg()
         Me.DialogResult = System.Windows.Forms.DialogResult.OK
         Me.Close()
@@ -41,7 +47,18 @@ Public Class dlgSettings
         txtGameExeT1.Text = T1GameExe
         txtGameExeT2.Text = T2GameExe
         txtGameExeT3.Text = T3GameExe
-        tmpLstFMDirs = fmselCfg.lstFMDirs
+        txtInstallDirSS2.Text = SS2InstallDir
+        txtInstallDirT1.Text = T1InstallDir
+        txtInstallDirT2.Text = T2InstallDir
+        txtInstallDirT3.Text = T3InstallDir
+        ToolTip1.SetToolTip(grpInstallDirs, "Each mission gets its own folder in here when you first play it. Leave a game blank to keep using its fm_path.")
+        ' Button shown next to fm_path when it doesn't match this game's install folder.
+        _fmPathBoxWidth = txtFmPath.Width
+        btnMatchFmPath = New Button With {.Width = 110, .Height = txtFmPath.Height + 2, .Visible = False}
+        btnMatchFmPath.Location = New System.Drawing.Point(txtFmPath.Left + _fmPathBoxWidth - btnMatchFmPath.Width, txtFmPath.Top - 1)
+        GroupBox1.Controls.Add(btnMatchFmPath)
+        UpdateFmPathWarning()
+        tmpLstFMDirs = New List(Of String)(fmselCfg.lstFMDirs)    'a copy, so Cancel discards changes
         lstFMDirs.DataSource = tmpLstFMDirs
         chkOpenMissionNotesDefault.Checked = OpenMissionNotesDefault
         chkReturnToTFMMDefault.Checked = ReturnToTFMMDefault
@@ -104,7 +121,7 @@ Public Class dlgSettings
         If GameExe <> "" Then tb.Text = GameExe
     End Sub
 
-    Private Sub txtGameExe_DragEnter(sender As Object, e As DragEventArgs) Handles txtGameExeSS2.DragEnter, txtGameExeT1.DragEnter, txtGameExeT2.DragEnter, txtGameExeT3.DragEnter, lstFMDirs.DragEnter
+    Private Sub txtGameExe_DragEnter(sender As Object, e As DragEventArgs) Handles txtGameExeSS2.DragEnter, txtGameExeT1.DragEnter, txtGameExeT2.DragEnter, txtGameExeT3.DragEnter, lstFMDirs.DragEnter, txtInstallDirSS2.DragEnter, txtInstallDirT1.DragEnter, txtInstallDirT2.DragEnter, txtInstallDirT3.DragEnter
         If e.Data.GetDataPresent(DataFormats.FileDrop) Then
             e.Effect = DragDropEffects.All
         Else
@@ -118,6 +135,107 @@ Public Class dlgSettings
             CType(sender, TextBox).Text = dropped
         Else
             MsgBox("Only EXE files are allowed to be dropped here.", MsgBoxStyle.Information)
+        End If
+    End Sub
+
+    Private Sub btnInstallDir_Click(sender As Object, e As EventArgs) Handles btnInstallDirSS2.Click, btnInstallDirT1.Click, btnInstallDirT2.Click, btnInstallDirT3.Click
+        Dim game As String = CType(sender, Button).Name.Replace("btnInstallDir", "")
+        Dim tb As TextBox = CType(Controls.Find("txtInstallDir" & game, True)(0), TextBox)
+        Dim ChosenFolders As IEnumerable(Of String) = Nothing
+        Dim initial As String = If(tb.Text.Trim <> "" AndAlso Directory.Exists(tb.Text.Trim), tb.Text.Trim, Nothing)
+        If GetFolderChoice(ChosenFolders, "Select the folder " & game & " missions are unzipped into", False, initial) Then
+            tb.Text = ChosenFolders(0)
+        End If
+    End Sub
+
+    Private WithEvents btnMatchFmPath As Button
+    Private _fmPathBoxWidth As Integer
+
+    ''' <summary>
+    ''' The install folder typed in this dialog for the game that's running.
+    ''' </summary>
+    Private Function CurrentInstallDirText() As String
+        Select Case GameVersion
+            Case "SS2" : Return txtInstallDirSS2.Text.Trim
+            Case "T1" : Return txtInstallDirT1.Text.Trim
+            Case "T2" : Return txtInstallDirT2.Text.Trim
+            Case "T3" : Return txtInstallDirT3.Text.Trim
+            Case Else : Return ""
+        End Select
+    End Function
+
+    ''' <summary>
+    ''' Highlights fm_path when it isn't the install folder, and offers to fix cam_mod.ini.
+    ''' </summary>
+    Private Sub UpdateFmPathWarning() Handles txtInstallDirSS2.TextChanged, txtInstallDirT1.TextChanged, txtInstallDirT2.TextChanged, txtInstallDirT3.TextChanged
+        If btnMatchFmPath Is Nothing Then Exit Sub   'still loading
+        Dim dir As String = CurrentInstallDirText()
+        Dim mismatch As Boolean = dir <> "" AndAlso Not SameFolder(dir, FMRootPath)
+        btnMatchFmPath.Visible = mismatch
+        btnMatchFmPath.Enabled = True
+        btnMatchFmPath.Text = "Use install folder"
+        txtFmPath.Width = If(btnMatchFmPath.Visible, _fmPathBoxWidth - btnMatchFmPath.Width - 6, _fmPathBoxWidth)
+        txtFmPath.BackColor = If(mismatch, System.Drawing.Color.MistyRose, System.Drawing.SystemColors.Control)
+        Dim tip As String = ""
+        If mismatch Then
+            tip = GameName & " looks for fan missions here, but TFMM installs them into " & dir & "." & vbCrLf &
+                  "Some game versions ignore the folder TFMM passes at launch and start the original missions instead." & vbCrLf &
+                  "Click 'Use install folder' to set " & GameFmSettingName & " in " & If(GameVersion = "T3", "SneakyOptions.ini", "cam_mod.ini") & "."
+        End If
+        ToolTip1.SetToolTip(txtFmPath, tip)
+    End Sub
+
+    Private Sub btnMatchFmPath_Click(sender As Object, e As EventArgs) Handles btnMatchFmPath.Click
+        Dim dir As String = CurrentInstallDirText()
+        Dim cfgFile As String = GameFmConfigPath
+        If cfgFile = "" AndAlso GameVersion = "T3" Then
+            ' Sneaky Upgrade can keep it anywhere (e.g. <saves>\Options): ask once and remember.
+            MsgBox("TFMM couldn't find SneakyOptions.ini. Please point to it (it's usually in Sneaky Upgrade's Options folder, next to Options.ini).", MsgBoxStyle.Information)
+            Using ofd As New OpenFileDialog With {.Title = "Locate SneakyOptions.ini", .Filter = "SneakyOptions.ini|SneakyOptions.ini|Ini files (*.ini)|*.ini", .FileName = "SneakyOptions.ini"}
+                If ofd.ShowDialog(Me) <> DialogResult.OK Then Exit Sub
+                SneakyOptionsPath = ofd.FileName
+                SaveFMSelCfg()
+            End Using
+            cfgFile = GameFmConfigPath
+        End If
+        If cfgFile = "" Then
+            MsgBox("Couldn't find " & GameName & "'s settings file." & vbCrLf & vbCrLf &
+                   "Set the FM folder by hand to:" & vbCrLf & dir, MsgBoxStyle.Exclamation)
+            Exit Sub
+        End If
+        Dim cfgName As String = Path.GetFileName(cfgFile)
+        If MsgBox("Set " & GameFmSettingName & " in " & GameName & "'s " & cfgName & " to:" & vbCrLf & dir & vbCrLf & vbCrLf &
+                  "File: " & cfgFile & vbCrLf &
+                  "A backup is saved next to it as " & cfgName & ".tfmm.bak. The change takes effect the next time you start " & GameName & ".",
+                  MsgBoxStyle.Question Or MsgBoxStyle.YesNo, "Update " & cfgName) <> MsgBoxResult.Yes Then Exit Sub
+        Try
+            Directory.CreateDirectory(dir)          'NewDark ignores an fm_path that doesn't exist
+            SetGameFmFolder(dir)
+            ' Keep this game's install folder setting in step with what was just written.
+            Select Case GameVersion
+                Case "SS2" : SS2InstallDir = dir
+                Case "T1" : T1InstallDir = dir
+                Case "T2" : T2InstallDir = dir
+                Case "T3" : T3InstallDir = dir
+            End Select
+            SaveFMSelCfg()
+            btnMatchFmPath.Enabled = False
+            btnMatchFmPath.Text = "Updated"
+            MsgBox(cfgName & " updated. Restart " & GameName & " for it to take effect.", MsgBoxStyle.Information)
+        Catch ex As Exception
+            WriteLog("Updating " & cfgFile & " failed: " & ex.ToString)
+            MsgBox("Could not update " & cfgFile & ":" & vbCrLf & ex.Message & vbCrLf & vbCrLf &
+                   "To do it by hand, set this line in " & cfgName & ":" & vbCrLf &
+                   If(GameVersion = "T3", "[Loader]  InstallPath=" & dir, "fm_path " & dir), MsgBoxStyle.Exclamation)
+        End Try
+    End Sub
+
+    Private Sub txtInstallDir_DragDrop(sender As Object, e As DragEventArgs) Handles txtInstallDirSS2.DragDrop, txtInstallDirT1.DragDrop, txtInstallDirT2.DragDrop, txtInstallDirT3.DragDrop
+        Dim dropped As String = e.Data.GetData(DataFormats.FileDrop, False)(0)
+        If Directory.Exists(dropped) Then
+            CType(sender, TextBox).Text = dropped
+        Else
+            MsgBox("Only folders can be dropped here.", MsgBoxStyle.Information)
         End If
     End Sub
 

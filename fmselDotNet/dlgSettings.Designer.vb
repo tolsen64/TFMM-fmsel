@@ -52,10 +52,24 @@ Partial Class dlgSettings
         Me.Label1 = New System.Windows.Forms.Label()
         Me.chkMaxCashDefault = New System.Windows.Forms.CheckBox()
         Me.chkOpenMissionNotesDefault = New System.Windows.Forms.CheckBox()
+        Me.grpInstallDirs = New System.Windows.Forms.GroupBox()
+        Me.lblInstallDirSS2 = New System.Windows.Forms.Label()
+        Me.txtInstallDirSS2 = New System.Windows.Forms.TextBox()
+        Me.btnInstallDirSS2 = New System.Windows.Forms.Button()
+        Me.lblInstallDirT1 = New System.Windows.Forms.Label()
+        Me.txtInstallDirT1 = New System.Windows.Forms.TextBox()
+        Me.btnInstallDirT1 = New System.Windows.Forms.Button()
+        Me.lblInstallDirT2 = New System.Windows.Forms.Label()
+        Me.txtInstallDirT2 = New System.Windows.Forms.TextBox()
+        Me.btnInstallDirT2 = New System.Windows.Forms.Button()
+        Me.lblInstallDirT3 = New System.Windows.Forms.Label()
+        Me.txtInstallDirT3 = New System.Windows.Forms.TextBox()
+        Me.btnInstallDirT3 = New System.Windows.Forms.Button()
         Me.TableLayoutPanel1.SuspendLayout()
         Me.grpSettings.SuspendLayout()
         Me.GroupBox1.SuspendLayout()
         Me.GroupBox2.SuspendLayout()
+        Me.grpInstallDirs.SuspendLayout()
         Me.SuspendLayout()
         '
         'TableLayoutPanel1
@@ -66,7 +80,7 @@ Partial Class dlgSettings
         Me.TableLayoutPanel1.ColumnStyles.Add(New System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50.0!))
         Me.TableLayoutPanel1.Controls.Add(Me.OK_Button, 0, 0)
         Me.TableLayoutPanel1.Controls.Add(Me.Cancel_Button, 1, 0)
-        Me.TableLayoutPanel1.Location = New System.Drawing.Point(277, 372)
+        Me.TableLayoutPanel1.Location = New System.Drawing.Point(277, 502)
         Me.TableLayoutPanel1.Name = "TableLayoutPanel1"
         Me.TableLayoutPanel1.RowCount = 1
         Me.TableLayoutPanel1.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 50.0!))
@@ -98,7 +112,7 @@ Partial Class dlgSettings
         Me.grpSettings.Controls.Add(Me.lstFMDirs)
         Me.grpSettings.Controls.Add(Me.btnAddDir)
         Me.grpSettings.Controls.Add(Me.btnRemoveDir)
-        Me.grpSettings.Location = New System.Drawing.Point(12, 224)
+        Me.grpSettings.Location = New System.Drawing.Point(12, 354)
         Me.grpSettings.Name = "grpSettings"
         Me.grpSettings.Size = New System.Drawing.Size(411, 125)
         Me.grpSettings.TabIndex = 11
@@ -188,7 +202,7 @@ Partial Class dlgSettings
         '
         Me.chkReturnToTFMMDefault.Anchor = System.Windows.Forms.AnchorStyles.Bottom
         Me.chkReturnToTFMMDefault.AutoSize = True
-        Me.chkReturnToTFMMDefault.Location = New System.Drawing.Point(12, 379)
+        Me.chkReturnToTFMMDefault.Location = New System.Drawing.Point(12, 509)
         Me.chkReturnToTFMMDefault.Name = "chkReturnToTFMMDefault"
         Me.chkReturnToTFMMDefault.Size = New System.Drawing.Size(141, 17)
         Me.chkReturnToTFMMDefault.TabIndex = 13
@@ -328,7 +342,7 @@ Partial Class dlgSettings
         '
         Me.chkMaxCashDefault.Anchor = CType((System.Windows.Forms.AnchorStyles.Bottom Or System.Windows.Forms.AnchorStyles.Left), System.Windows.Forms.AnchorStyles)
         Me.chkMaxCashDefault.AutoSize = True
-        Me.chkMaxCashDefault.Location = New System.Drawing.Point(161, 379)
+        Me.chkMaxCashDefault.Location = New System.Drawing.Point(161, 509)
         Me.chkMaxCashDefault.Name = "chkMaxCashDefault"
         Me.chkMaxCashDefault.Size = New System.Drawing.Size(110, 17)
         Me.chkMaxCashDefault.TabIndex = 15
@@ -339,12 +353,137 @@ Partial Class dlgSettings
         '
         Me.chkOpenMissionNotesDefault.Anchor = CType((System.Windows.Forms.AnchorStyles.Bottom Or System.Windows.Forms.AnchorStyles.Left), System.Windows.Forms.AnchorStyles)
         Me.chkOpenMissionNotesDefault.AutoSize = True
-        Me.chkOpenMissionNotesDefault.Location = New System.Drawing.Point(12, 356)
+        Me.chkOpenMissionNotesDefault.Location = New System.Drawing.Point(12, 486)
         Me.chkOpenMissionNotesDefault.Name = "chkOpenMissionNotesDefault"
         Me.chkOpenMissionNotesDefault.Size = New System.Drawing.Size(243, 17)
         Me.chkOpenMissionNotesDefault.TabIndex = 16
         Me.chkOpenMissionNotesDefault.Text = "Open Mission Notes on Game Launch Default"
         Me.chkOpenMissionNotesDefault.UseVisualStyleBackColor = True
+        '
+        'grpInstallDirs
+        '
+        Me.grpInstallDirs.Controls.Add(Me.lblInstallDirSS2)
+        Me.grpInstallDirs.Controls.Add(Me.txtInstallDirSS2)
+        Me.grpInstallDirs.Controls.Add(Me.btnInstallDirSS2)
+        Me.grpInstallDirs.Controls.Add(Me.lblInstallDirT1)
+        Me.grpInstallDirs.Controls.Add(Me.txtInstallDirT1)
+        Me.grpInstallDirs.Controls.Add(Me.btnInstallDirT1)
+        Me.grpInstallDirs.Controls.Add(Me.lblInstallDirT2)
+        Me.grpInstallDirs.Controls.Add(Me.txtInstallDirT2)
+        Me.grpInstallDirs.Controls.Add(Me.btnInstallDirT2)
+        Me.grpInstallDirs.Controls.Add(Me.lblInstallDirT3)
+        Me.grpInstallDirs.Controls.Add(Me.txtInstallDirT3)
+        Me.grpInstallDirs.Controls.Add(Me.btnInstallDirT3)
+        Me.grpInstallDirs.Location = New System.Drawing.Point(12, 224)
+        Me.grpInstallDirs.Name = "grpInstallDirs"
+        Me.grpInstallDirs.Size = New System.Drawing.Size(411, 124)
+        Me.grpInstallDirs.TabIndex = 17
+        Me.grpInstallDirs.TabStop = False
+        Me.grpInstallDirs.Text = "Installed Mission Folders (missions are unzipped here; blank = fm_path)"
+        '
+        'lblInstallDirSS2
+        '
+        Me.lblInstallDirSS2.AutoSize = True
+        Me.lblInstallDirSS2.Location = New System.Drawing.Point(6, 22)
+        Me.lblInstallDirSS2.Name = "lblInstallDirSS2"
+        Me.lblInstallDirSS2.Size = New System.Drawing.Size(30, 13)
+        Me.lblInstallDirSS2.TabIndex = 0
+        Me.lblInstallDirSS2.Text = "SS2:"
+        '
+        'txtInstallDirSS2
+        '
+        Me.txtInstallDirSS2.AllowDrop = True
+        Me.txtInstallDirSS2.Location = New System.Drawing.Point(42, 19)
+        Me.txtInstallDirSS2.Name = "txtInstallDirSS2"
+        Me.txtInstallDirSS2.Size = New System.Drawing.Size(332, 20)
+        Me.txtInstallDirSS2.TabIndex = 1
+        '
+        'btnInstallDirSS2
+        '
+        Me.btnInstallDirSS2.Location = New System.Drawing.Point(380, 19)
+        Me.btnInstallDirSS2.Name = "btnInstallDirSS2"
+        Me.btnInstallDirSS2.Size = New System.Drawing.Size(25, 20)
+        Me.btnInstallDirSS2.TabIndex = 2
+        Me.btnInstallDirSS2.Text = "..."
+        Me.btnInstallDirSS2.UseVisualStyleBackColor = True
+        '
+        'lblInstallDirT1
+        '
+        Me.lblInstallDirT1.AutoSize = True
+        Me.lblInstallDirT1.Location = New System.Drawing.Point(13, 48)
+        Me.lblInstallDirT1.Name = "lblInstallDirT1"
+        Me.lblInstallDirT1.Size = New System.Drawing.Size(23, 13)
+        Me.lblInstallDirT1.TabIndex = 3
+        Me.lblInstallDirT1.Text = "T1:"
+        '
+        'txtInstallDirT1
+        '
+        Me.txtInstallDirT1.AllowDrop = True
+        Me.txtInstallDirT1.Location = New System.Drawing.Point(42, 45)
+        Me.txtInstallDirT1.Name = "txtInstallDirT1"
+        Me.txtInstallDirT1.Size = New System.Drawing.Size(332, 20)
+        Me.txtInstallDirT1.TabIndex = 4
+        '
+        'btnInstallDirT1
+        '
+        Me.btnInstallDirT1.Location = New System.Drawing.Point(380, 45)
+        Me.btnInstallDirT1.Name = "btnInstallDirT1"
+        Me.btnInstallDirT1.Size = New System.Drawing.Size(25, 20)
+        Me.btnInstallDirT1.TabIndex = 5
+        Me.btnInstallDirT1.Text = "..."
+        Me.btnInstallDirT1.UseVisualStyleBackColor = True
+        '
+        'lblInstallDirT2
+        '
+        Me.lblInstallDirT2.AutoSize = True
+        Me.lblInstallDirT2.Location = New System.Drawing.Point(13, 74)
+        Me.lblInstallDirT2.Name = "lblInstallDirT2"
+        Me.lblInstallDirT2.Size = New System.Drawing.Size(23, 13)
+        Me.lblInstallDirT2.TabIndex = 6
+        Me.lblInstallDirT2.Text = "T2:"
+        '
+        'txtInstallDirT2
+        '
+        Me.txtInstallDirT2.AllowDrop = True
+        Me.txtInstallDirT2.Location = New System.Drawing.Point(42, 71)
+        Me.txtInstallDirT2.Name = "txtInstallDirT2"
+        Me.txtInstallDirT2.Size = New System.Drawing.Size(332, 20)
+        Me.txtInstallDirT2.TabIndex = 7
+        '
+        'btnInstallDirT2
+        '
+        Me.btnInstallDirT2.Location = New System.Drawing.Point(380, 71)
+        Me.btnInstallDirT2.Name = "btnInstallDirT2"
+        Me.btnInstallDirT2.Size = New System.Drawing.Size(25, 20)
+        Me.btnInstallDirT2.TabIndex = 8
+        Me.btnInstallDirT2.Text = "..."
+        Me.btnInstallDirT2.UseVisualStyleBackColor = True
+        '
+        'lblInstallDirT3
+        '
+        Me.lblInstallDirT3.AutoSize = True
+        Me.lblInstallDirT3.Location = New System.Drawing.Point(13, 100)
+        Me.lblInstallDirT3.Name = "lblInstallDirT3"
+        Me.lblInstallDirT3.Size = New System.Drawing.Size(23, 13)
+        Me.lblInstallDirT3.TabIndex = 9
+        Me.lblInstallDirT3.Text = "T3:"
+        '
+        'txtInstallDirT3
+        '
+        Me.txtInstallDirT3.AllowDrop = True
+        Me.txtInstallDirT3.Location = New System.Drawing.Point(42, 97)
+        Me.txtInstallDirT3.Name = "txtInstallDirT3"
+        Me.txtInstallDirT3.Size = New System.Drawing.Size(332, 20)
+        Me.txtInstallDirT3.TabIndex = 10
+        '
+        'btnInstallDirT3
+        '
+        Me.btnInstallDirT3.Location = New System.Drawing.Point(380, 97)
+        Me.btnInstallDirT3.Name = "btnInstallDirT3"
+        Me.btnInstallDirT3.Size = New System.Drawing.Size(25, 20)
+        Me.btnInstallDirT3.TabIndex = 11
+        Me.btnInstallDirT3.Text = "..."
+        Me.btnInstallDirT3.UseVisualStyleBackColor = True
         '
         'dlgSettings
         '
@@ -352,9 +491,10 @@ Partial Class dlgSettings
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 13.0!)
         Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
         Me.CancelButton = Me.Cancel_Button
-        Me.ClientSize = New System.Drawing.Size(435, 413)
+        Me.ClientSize = New System.Drawing.Size(435, 543)
         Me.Controls.Add(Me.chkOpenMissionNotesDefault)
         Me.Controls.Add(Me.chkMaxCashDefault)
+        Me.Controls.Add(Me.grpInstallDirs)
         Me.Controls.Add(Me.GroupBox2)
         Me.Controls.Add(Me.chkReturnToTFMMDefault)
         Me.Controls.Add(Me.GroupBox1)
@@ -373,6 +513,8 @@ Partial Class dlgSettings
         Me.GroupBox1.PerformLayout()
         Me.GroupBox2.ResumeLayout(False)
         Me.GroupBox2.PerformLayout()
+        Me.grpInstallDirs.ResumeLayout(False)
+        Me.grpInstallDirs.PerformLayout()
         Me.ResumeLayout(False)
         Me.PerformLayout()
 
@@ -406,4 +548,17 @@ Partial Class dlgSettings
     Friend WithEvents Label1 As Windows.Forms.Label
     Friend WithEvents chkMaxCashDefault As Windows.Forms.CheckBox
     Friend WithEvents chkOpenMissionNotesDefault As Windows.Forms.CheckBox
+    Friend WithEvents grpInstallDirs As Windows.Forms.GroupBox
+    Friend WithEvents lblInstallDirSS2 As Windows.Forms.Label
+    Friend WithEvents txtInstallDirSS2 As Windows.Forms.TextBox
+    Friend WithEvents btnInstallDirSS2 As Windows.Forms.Button
+    Friend WithEvents lblInstallDirT1 As Windows.Forms.Label
+    Friend WithEvents txtInstallDirT1 As Windows.Forms.TextBox
+    Friend WithEvents btnInstallDirT1 As Windows.Forms.Button
+    Friend WithEvents lblInstallDirT2 As Windows.Forms.Label
+    Friend WithEvents txtInstallDirT2 As Windows.Forms.TextBox
+    Friend WithEvents btnInstallDirT2 As Windows.Forms.Button
+    Friend WithEvents lblInstallDirT3 As Windows.Forms.Label
+    Friend WithEvents txtInstallDirT3 As Windows.Forms.TextBox
+    Friend WithEvents btnInstallDirT3 As Windows.Forms.Button
 End Class
