@@ -21,6 +21,7 @@ Public Class frmMain
     Dim WithEvents cbReturnToTFMM As CheckBox
     Dim WithEvents cbOpenMissionNotes As CheckBox
     Dim WithEvents mnuRescanDetails As ToolStripMenuItem
+    Dim WithEvents mnuRereadText As ToolStripMenuItem
     Private Const UserCfg As String = "USER.CFG"
 
     Private Sub frmMain_Load(sender As Object, e As EventArgs) Handles Me.Load
@@ -95,6 +96,9 @@ Public Class frmMain
         mnuRescanDetails = New ToolStripMenuItem("Rescan Mission Details") With {
             .ToolTipText = "Read NewDark and Scripts info for missions synced by an older version of TFMM."}
         FileToolStripMenuItem.DropDownItems.Insert(FileToolStripMenuItem.DropDownItems.IndexOf(ToolStripMenuItem1), mnuRescanDetails)
+        mnuRereadText = New ToolStripMenuItem("Re-read Mission Text") With {
+            .ToolTipText = "Fix names, authors and readmes where accented letters show as '?' (read by an older version of TFMM)."}
+        FileToolStripMenuItem.DropDownItems.Insert(FileToolStripMenuItem.DropDownItems.IndexOf(ToolStripMenuItem1), mnuRereadText)
 
         SetMenuItemVisibility()
 
@@ -637,6 +641,13 @@ Public Class frmMain
                             lblSyncProg.Visible = False
                             btnSync.Visible = True
                             mnuRescanDetails.Enabled = True
+                            mnuRereadText.Enabled = True
+                            For Each kv As KeyValuePair(Of Integer, String()) In e.TextUpdates
+                                For Each dr As DataRow In dtMissions.Select("rowid=" & kv.Key)
+                                    If kv.Value(0) IsNot Nothing Then dr("MissionName") = kv.Value(0)
+                                    If kv.Value(1) IsNot Nothing Then dr("Author") = kv.Value(1)
+                                Next
+                            Next
                             For Each kv As KeyValuePair(Of Integer, FileInfo) In e.MovedFiles
                                 For Each dr As DataRow In dtMissions.Select("rowid=" & kv.Key)
                                     dr("Filename") = kv.Value.Name
@@ -786,6 +797,8 @@ Public Class frmMain
     End Sub
 
     Dim UserNoteDirty As Boolean = False
+    Private Shared ReadOnly ReadmeFont As New Font("Consolas", 9.75F)
+
     Private Sub UpdateInfoTabs(rowid As Integer, nv As NameValueCollection)
         log("UpdateInfoTabs")
         tabsDocs.TabPages.Clear()
@@ -793,7 +806,9 @@ Public Class frmMain
             Dim tp As New TabPage(key)
             Select Case key.ToLower.Substring(key.LastIndexOf("."c))
                 Case ".txt", ".glml"
-                    Dim t As New TextBox With {.Multiline = True, .Dock = DockStyle.Fill, .ReadOnly = True, .Parent = tp, .ScrollBars = ScrollBars.Vertical, .WordWrap = True, .Text = nv(key)}
+                    ' Fixed-width font: readmes line up "Title  : ..." columns with spaces.
+                    Dim t As New TextBox With {.Multiline = True, .Dock = DockStyle.Fill, .ReadOnly = True, .Parent = tp, .ScrollBars = ScrollBars.Vertical, .WordWrap = True,
+                                               .Font = ReadmeFont, .Text = nv(key)}
                 Case ".rtf"
                     Dim r As New RichTextBox With {.Dock = DockStyle.Fill, .ReadOnly = True, .Parent = tp, .ScrollBars = RichTextBoxScrollBars.Vertical, .WordWrap = True, .Rtf = nv(key)}
                 Case ".htm", ".html"
@@ -813,7 +828,20 @@ Public Class frmMain
         RemoveHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
         btnSync.Visible = False
         mnuRescanDetails.Enabled = False
+        mnuRereadText.Enabled = False
         SyncMissionFolders()
+    End Sub
+
+    Private Sub mnuRereadText_Click(sender As Object, e As EventArgs) Handles mnuRereadText.Click
+        log("mnuRereadText_Click")
+        If MsgBox("TFMM will look for missions whose name, author or readme has '?' in place of accented letters (e.g. ""Kr?lestwo"") and read those archives again." & vbCrLf & vbCrLf &
+                  "Names and authors are only replaced if they still contain such a '?', so ones you've edited are kept. Start now?",
+                  MsgBoxStyle.Question Or MsgBoxStyle.YesNo) <> MsgBoxResult.Yes Then Exit Sub
+        RemoveHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
+        btnSync.Visible = False
+        mnuRescanDetails.Enabled = False
+        mnuRereadText.Enabled = False
+        RereadMissionText()
     End Sub
 
     Private Sub mnuRescanDetails_Click(sender As Object, e As EventArgs) Handles mnuRescanDetails.Click
@@ -828,6 +856,7 @@ Public Class frmMain
         RemoveHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
         btnSync.Visible = False
         mnuRescanDetails.Enabled = False
+        mnuRereadText.Enabled = False
         RescanMissionDetails()
     End Sub
 

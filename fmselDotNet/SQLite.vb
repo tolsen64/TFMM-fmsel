@@ -170,6 +170,52 @@ Module SQLite
         End With
     End Sub
 
+    ''' <summary>
+    ''' rowid, Filename, Directory, MissionName, Author for every mission.
+    ''' </summary>
+    Public Function GetMissionTextFromDb() As DataTable
+        Return dbExecuteQuery("SELECT rowid, Filename, Directory, MissionName, Author FROM FMFiles")
+    End Function
+
+    ''' <summary>
+    ''' Replaces a mission's stored readme texts and, when given (not Nothing), its name/author.
+    ''' </summary>
+    Public Sub ReplaceMissionText(rowid As Integer, infoFiles As List(Of map.InfoFile), newName As String, newAuthor As String)
+        Using conn As New SQLiteConnection(ConnStr)
+            conn.Open()
+            Using tx As SQLiteTransaction = conn.BeginTransaction
+                Using cmd As New SQLiteCommand("DELETE FROM InfoFiles WHERE FMFilesId = @rowid", conn, tx)
+                    cmd.Parameters.AddWithValue("@rowid", rowid)
+                    cmd.ExecuteNonQuery()
+                End Using
+                For Each f As map.InfoFile In infoFiles
+                    Dim bytes As Byte() = f.FileContent.Compress
+                    Using cmd As New SQLiteCommand(My.Settings.InsertInfoFile, conn, tx)
+                        cmd.Parameters.Add("@FMFilesId", DbType.Int32).Value = rowid
+                        cmd.Parameters.Add("@Filename", DbType.String, 255).Value = f.Filename
+                        cmd.Parameters.Add("@Content", DbType.Binary, bytes.Length).Value = bytes
+                        cmd.ExecuteNonQuery()
+                    End Using
+                Next
+                If newName IsNot Nothing Then
+                    Using cmd As New SQLiteCommand("UPDATE FMFiles SET MissionName = @v WHERE rowid = @rowid", conn, tx)
+                        cmd.Parameters.AddWithValue("@v", newName)
+                        cmd.Parameters.AddWithValue("@rowid", rowid)
+                        cmd.ExecuteNonQuery()
+                    End Using
+                End If
+                If newAuthor IsNot Nothing Then
+                    Using cmd As New SQLiteCommand("UPDATE FMFiles SET Author = @v WHERE rowid = @rowid", conn, tx)
+                        cmd.Parameters.AddWithValue("@v", newAuthor)
+                        cmd.Parameters.AddWithValue("@rowid", rowid)
+                        cmd.ExecuteNonQuery()
+                    End Using
+                End If
+                tx.Commit()
+            End Using
+        End Using
+    End Sub
+
     Public Sub UpdateMissionDetails(rowid As Integer, newDark As Boolean, scripts As String)
         Using conn As New SQLiteConnection(ConnStr)
             conn.Open()

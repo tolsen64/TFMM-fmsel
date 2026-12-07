@@ -356,11 +356,56 @@ Public Module MissionArchiveParser
         End Try
     End Function
 
+    ''' <summary>
+    ''' Turns a readme's bytes into text. Old readmes have no encoding marker and were written in the
+    ''' Windows code page (e.g. "Królestwo" = 0xF3), newer ones are often UTF-8. Reading everything as
+    ''' ASCII turned every accented letter into "?".
+    '''   UTF-8 / UTF-16 byte-order mark -> that encoding
+    '''   valid UTF-8 -> UTF-8
+    '''   otherwise   -> DOS code page 850 if it looks like DOS text (see LooksLikeOemText), else the
+    '''                  Windows (ANSI) code page
+    ''' </summary>
+    Friend Function DecodeText(bytes As Byte()) As String
+        If bytes Is Nothing OrElse bytes.Length = 0 Then Return ""
+        If bytes.Length >= 3 AndAlso bytes(0) = &HEF AndAlso bytes(1) = &HBB AndAlso bytes(2) = &HBF Then Return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3)
+        If bytes.Length >= 2 AndAlso bytes(0) = &HFF AndAlso bytes(1) = &HFE Then Return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2)
+        If bytes.Length >= 2 AndAlso bytes(0) = &HFE AndAlso bytes(1) = &HFF Then Return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2)
+        Try
+            Return New UTF8Encoding(False, True).GetString(bytes)     'throws on anything that isn't valid UTF-8
+        Catch ex As DecoderFallbackException
+            If LooksLikeOemText(bytes) Then Return Encoding.GetEncoding(850).GetString(bytes)
+            Return Encoding.Default.GetString(bytes)
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' True if 8-bit text looks like it was written in the DOS (OEM) code page rather than the Windows one.
+    ''' In DOS text, common accented letters (ü ö ä é, Ä Ö Ü...) are bytes &H80-&H9F, which in Windows text
+    ''' are punctuation; in Windows text the same letters are &HC0-&HFF. So count such bytes that sit between
+    ''' two ASCII letters, i.e. inside a word. &H92 is skipped: it's the Windows curly apostrophe (don’t).
+    ''' </summary>
+    Private Function LooksLikeOemText(bytes As Byte()) As Boolean
+        Dim isLetter As Func(Of Byte, Boolean) = Function(b As Byte) (b >= &H41 AndAlso b <= &H5A) OrElse (b >= &H61 AndAlso b <= &H7A)
+        Dim oem As Integer = 0
+        Dim win As Integer = 0
+        For i As Integer = 1 To bytes.Length - 2
+            If isLetter(bytes(i - 1)) AndAlso isLetter(bytes(i + 1)) Then
+                Dim b As Byte = bytes(i)
+                If b >= &H80 AndAlso b <= &H9F AndAlso b <> &H92 Then
+                    oem += 1
+                ElseIf b >= &HC0 Then
+                    win += 1
+                End If
+            End If
+        Next
+        Return oem > win
+    End Function
+
     Private Function GetZipEntryText(ByRef zs As SevenZipExtractor, ByRef entry As ArchiveFileInfo) As String
         Using ms As New MemoryStream
             zs.ExtractFile(entry.FileName, ms)
             Try
-                GetZipEntryText = ASCII.GetString(ms.ToArray).Replace(Chr(0), "").Trim
+                GetZipEntryText = DecodeText(ms.ToArray).Replace(Chr(0), "").Trim
             Catch ex As Exception
                 GetZipEntryText = ex.Message
             End Try

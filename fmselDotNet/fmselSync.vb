@@ -142,6 +142,78 @@ Module fmselSync
         Next
     End Sub
 
+    ''' <summary>
+    ''' Older versions read readmes as ASCII, so accented letters were stored as "?" (e.g. "Kr?lestwo"),
+    ''' and DOS-code-page readmes could come out as "K”rperfresser". Finds missions whose name, author or
+    ''' stored readme text shows such damage inside a word (see MangledText), re-reads their archives, and
+    ''' replaces the readme texts. Name/author are only replaced while they still look damaged, so
+    ''' hand-edited ones are kept.
+    ''' Raises the same SyncInfo progress/completion events as a sync.
+    ''' </summary>
+    Public Async Sub RereadMissionText()
+        Dim result As New SyncInfoEventArgs With {.IsComplete = True}
+        Try
+            Await Task.Run(Sub() RereadMissionTextCore(result))
+        Catch ex As Exception
+            WriteLog("RereadMissionText failed: " & ex.ToString)
+        Finally
+            RaiseEvent SyncInfo(Nothing, result)
+        End Try
+    End Sub
+
+    ' Text damaged by older decoding, inside a word:
+    '  - "?" (read as ASCII), e.g. "Kr?lestwo"
+    '  - a DOS-code-page letter read as Windows text: C1 control chars (ü -> U+0081 is invisible) or
+    '    Windows punctuation such as „ ” ‚ (ä ö é), e.g. "K”rperfresser", "N„chte"
+    Private ReadOnly MangledText As New System.Text.RegularExpressions.Regex(
+        "[A-Za-z0-9]\?[A-Za-z]|[A-Za-z][\u0080-\u009F\u201A\u201E\u2026\u2020\u2021\u02C6\u2030\u2039\u2018\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u203A][A-Za-z]")
+
+    Private Sub RereadMissionTextCore(result As SyncInfoEventArgs)
+        ' Find the missions that need it (stored readmes are decompressed locally; no archive access yet).
+        Dim todo As New List(Of Tuple(Of DataRow, Boolean, Boolean))
+        For Each dr As DataRow In GetMissionTextFromDb().Rows
+            Dim nameBad As Boolean = MangledText.IsMatch(dr("MissionName").ToString)
+            Dim authorBad As Boolean = MangledText.IsMatch(dr("Author").ToString)
+            Dim textBad As Boolean = False
+            If Not (nameBad OrElse authorBad) Then
+                Dim nv As Collections.Specialized.NameValueCollection = SelectInfoFiles(CInt(dr("rowid")))
+                For Each key As String In nv
+                    If MangledText.IsMatch(nv(key)) Then
+                        textBad = True
+                        Exit For
+                    End If
+                Next
+            End If
+            If nameBad OrElse authorBad OrElse textBad Then todo.Add(Tuple.Create(dr, nameBad, authorBad))
+        Next
+        WriteLog("Re-read text: " & todo.Count & " missions have '?' in place of accented letters")
+
+        For i As Integer = 0 To todo.Count - 1
+            Dim dr As DataRow = todo(i).Item1
+            Dim rowid As Integer = CInt(dr("rowid"))
+            Dim archive As String = Path.Combine(dr("Directory").ToString.Trim, dr("Filename").ToString.Trim)
+            RaiseEvent SyncInfo(Nothing, New SyncInfoEventArgs With {.FileCount = todo.Count, .Filename = dr("Filename").ToString, .Index = i})
+            If Not File.Exists(archive) Then Continue For
+
+            Try
+                Dim mi As map.MissionInfo = map.ParseMissionArchive(archive)
+                If mi.ArchiveFile Is Nothing Then
+                    WriteLog("Re-read text: could not read " & archive & ": " & mi.ErrorMessage)
+                    Continue For
+                End If
+                Dim newName As String = If(todo(i).Item2 AndAlso Not String.IsNullOrWhiteSpace(mi.Title) AndAlso mi.Title <> dr("MissionName").ToString, mi.Title, Nothing)
+                Dim newAuthor As String = If(todo(i).Item3 AndAlso Not String.IsNullOrWhiteSpace(mi.Author) AndAlso mi.Author <> dr("Author").ToString, mi.Author, Nothing)
+                ReplaceMissionText(rowid, If(mi.InfoFiles, New List(Of map.InfoFile)), newName, newAuthor)
+                If newName IsNot Nothing OrElse newAuthor IsNot Nothing Then
+                    result.TextUpdates(rowid) = {newName, newAuthor}
+                    WriteLog($"Re-read text: {archive}: " & If(newName IsNot Nothing, $"name ""{dr("MissionName")}"" -> ""{newName}"" ", "") & If(newAuthor IsNot Nothing, $"author ""{dr("Author")}"" -> ""{newAuthor}""", ""))
+                End If
+            Catch ex As Exception
+                WriteLog("Re-read text: error processing " & archive & ": " & ex.ToString)
+            End Try
+        Next
+    End Sub
+
     Public Async Function ParseMissionFile(filename As String) As Task(Of map.MissionInfo)
         Debug.WriteLine("ParseMissionFile: " & filename)
         Dim FileHashList As DataTable = Await Task.Run(Function() GetFileHashListFromDb()).ConfigureAwait(False)

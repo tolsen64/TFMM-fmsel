@@ -14,4 +14,6 @@ Public Class SyncInfoEventArgs
     Public MovedFiles As New Dictionary(Of Integer, System.IO.FileInfo)
     ''' <summary>Completion event only: NewDark/Scripts found by "Rescan Mission Details" (rowid -> details).</summary>
     Public Details As New Dictionary(Of Integer, map.MissionDetails)
+    ''' <summary>Completion event only: names/authors fixed by "Re-read Mission Text" (rowid -> {name, author}; Nothing = unchanged).</summary>
+    Public TextUpdates As New Dictionary(Of Integer, String())
 End Class
