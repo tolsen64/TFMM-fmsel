@@ -12,4 +12,6 @@ Public Class SyncInfoEventArgs
     Public RemovedRowIds As New List(Of Integer)
     ''' <summary>Completion event only: rows whose archive was found at a new location (rowid -> new file).</summary>
     Public MovedFiles As New Dictionary(Of Integer, System.IO.FileInfo)
+    ''' <summary>Completion event only: NewDark/Scripts found by "Rescan Mission Details" (rowid -> details).</summary>
+    Public Details As New Dictionary(Of Integer, map.MissionDetails)
 End Class

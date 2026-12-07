@@ -64,7 +64,13 @@ Public Module fmsel
     <DllExport(CallingConvention:=CallingConvention.Cdecl, ExportName:="SelectFM")>
     Public Function SelectFM(ByRef data As sFMSelectorData) As Int32
         FMSelData = data
+        ' Reset per call: when the game calls back after exiting (Return to TFMM), closing the
+        ' window must quit the game, not relaunch the previous mission.
+        FMSelReturnValue = eFMSelReturn.kSelFMRet_ExitGame
         _gameVersionRaw = If(Marshal.PtrToStringAnsi(data.sGameVersion), "")
+        WriteLog($"SelectFM in : version=""{_gameVersionRaw}"" structSize={data.nStructSize} (ours {Marshal.SizeOf(GetType(sFMSelectorData))}) " &
+                 $"root=""{PtrString(data.sRootPath)}"" (max {data.nMaxRootLen}) name=""{PtrString(data.sName)}"" (max {data.nMaxNameLen}) " &
+                 $"exitedGame={data.bExitedGame} runAfter={data.bRunAfterGame} gamePath=""{GamePath}""")
 
         ' Our form must be opened in a separate thread set to Single-Threaded Apartment state.
         ' this is necessary for common dialogs and DragDrop operations to function.
@@ -75,7 +81,13 @@ Public Module fmsel
         End With
 
         data = FMSelData
+        WriteLog($"SelectFM out: return={CInt(FMSelReturnValue)} ({FMSelReturnValue}) root=""{PtrString(data.sRootPath)}"" name=""{PtrString(data.sName)}"" " &
+                 $"runAfter={data.bRunAfterGame} modExclude=""{PtrString(data.sModExcludePaths)}"" language=""{PtrString(data.sLanguage)}""")
         Return FMSelReturnValue
+    End Function
+
+    Private Function PtrString(p As IntPtr) As String
+        Return If(p = IntPtr.Zero, "<null>", Marshal.PtrToStringAnsi(p))
     End Function
 
     Private _handlersInstalled As Boolean = False

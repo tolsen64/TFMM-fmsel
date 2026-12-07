@@ -35,7 +35,23 @@ Public Module MissionArchiveParser
         Public FileTypes As String
         ''' <summary>Set when parsing failed (ArchiveFile is then Nothing).</summary>
         Public ErrorMessage As String
+        ''' <summary>True if any .mis was built with NewDark (has a WREXT chunk).</summary>
+        Public NewDark As Boolean
+        ''' <summary>Non-standard script modules the missions load, e.g. "nvscript, tnhscript". Empty if none.</summary>
+        Public Scripts As String
     End Structure
+
+    ''' <summary>
+    ''' What the .mis files in an archive say about the mission. See claude/mis-file-format.md.
+    ''' </summary>
+    Public Class MissionDetails
+        Public Game As Game = Game.Unk
+        Public NewDark As Boolean
+        Public Scripts As String = ""
+        ''' <summary>Number of .mis files found in the archive.</summary>
+        Public MisCount As Integer
+        Public ErrorMessage As String
+    End Class
 
     Public Function ParseMissionArchive(ByVal FileName As String) As MissionInfo
         Debug.WriteLine("ParseMissionArchive(" & FileName & ")")
@@ -48,8 +64,9 @@ Public Module MissionArchiveParser
                                        }
             Dim titlesStr As String = ""
             Dim darkmodTxt As String = ""
-            Dim misBuf() As Byte = {}
             Dim alMisNums As New ArrayList
+            Dim misDetails As New MissionDetails
+            Dim misScripts As New SortedSet(Of String)(StringComparer.OrdinalIgnoreCase)
             Dim fileTypes As New List(Of String)
 
             mi.InstallDirName = New Regex("[^a-z0-9]", RegexOptions.IgnoreCase).Replace(Path.GetFileNameWithoutExtension(mi.ArchiveFile.Name), "")
@@ -67,7 +84,7 @@ Public Module MissionArchiveParser
                         Case "darkmod.txt"
                             mi.Game = Game.DM
                             With New StringReader(GetZipEntryText(zs, entry))
-                                Do Until .Peek = 0
+                                Do While .Peek <> -1
                                     darkmodTxt = .ReadLine & vbNullString
                                     If darkmodTxt.ToLower.StartsWith("title:") Then
                                         mi.Title = darkmodTxt.Substring(darkmodTxt.IndexOf(":") + 1).Trim
@@ -83,19 +100,7 @@ Public Module MissionArchiveParser
                         Select Case fi.Name.Substring(fi.Name.LastIndexOf(".")).ToUpper
                             Case ".MIS"
                                 alMisNums.Add(GetNums(fi.Name)) 'To be used to get title from titles.str if necessary
-                                If mi.Game = Game.Unk Then
-                                    ReDim misBuf(entry.Size - 1)
-                                    zs.ExtractFile(entry.FileName, New MemoryStream(misBuf))
-                                    If PatternExists(misBuf, New Byte() {&HDE, &HAD, &HBE, &HEF}) Then   'Valid Mission Files contain the byte pattern: DE AD BE EF (Dead Beef)
-                                        If PatternExists(misBuf, ASCII.GetBytes("HIT_EXPLOSION")) Then
-                                            mi.Game = Game.T2
-                                        ElseIf PatternExists(misBuf, ASCII.GetBytes("Electro Shock")) Then
-                                            mi.Game = Game.SS2
-                                        Else
-                                            mi.Game = Game.T1
-                                        End If
-                                    End If
-                                End If
+                                AddMisFile(zs, entry, misDetails, misScripts)
                             Case ".IBT", ".CBT"
                                 mi.Game = Game.T3
                             Case ".RTF", ".HTM", ".HTML", ".TXT"
@@ -115,6 +120,11 @@ Public Module MissionArchiveParser
 
                 Next
             End Using
+
+            ' Game from the first readable .mis, unless darkmod.txt / .ibt / .cbt already decided it.
+            If mi.Game = Game.Unk Then mi.Game = misDetails.Game
+            mi.NewDark = misDetails.NewDark
+            mi.Scripts = String.Join(", ", misScripts)
 
             fileTypes.Sort()
             mi.FileTypes = Join(fileTypes.ToArray, "").Replace(".", " ").Trim
@@ -143,11 +153,11 @@ Public Module MissionArchiveParser
                 Next
             End If
 
-            alMisNums.Remove("")
-            alMisNums.Sort()
+            ' Lowest mission number first, compared as numbers ("20" before "100"), not as text.
+            Dim misNums As List(Of String) = alMisNums.Cast(Of String).Where(Function(n) n <> "").OrderBy(Function(n) n.TrimStart("0"c).Length).ThenBy(Function(n) n.TrimStart("0"c)).ToList
 
-            If mi.Title = "" AndAlso titlesStr <> "" AndAlso alMisNums.Count > 0 Then   'Didn't get title from text files, get it from titles.str if it exists.
-                With New Regex("(title|short)_" & alMisNums.Item(0) & ":\s*?""(.+?)""", RegexOptions.Multiline + RegexOptions.IgnoreCase)
+            If mi.Title = "" AndAlso titlesStr <> "" AndAlso misNums.Count > 0 Then   'Didn't get title from text files, get it from titles.str if it exists.
+                With New Regex("(title|short)_" & misNums(0) & ":\s*?""(.+?)""", RegexOptions.Multiline + RegexOptions.IgnoreCase)
                     If .IsMatch(titlesStr) Then
                         mi.Title = .Match(titlesStr).Groups(2).Value
                     End If
@@ -162,6 +172,167 @@ Public Module MissionArchiveParser
             ' No MsgBox here: this runs on a background thread during Sync. Callers check ArchiveFile/ErrorMessage.
             Return New MissionInfo With {.ErrorMessage = ex.ToString}
         End Try
+    End Function
+
+    ''' <summary>
+    ''' Reads only the .mis files of an archive (no readmes, no MD5). Used to fill in NewDark/Scripts
+    ''' for missions that were synced before TFMM knew about them.
+    ''' </summary>
+    Public Function ScanMissionDetails(FileName As String) As MissionDetails
+        Dim details As New MissionDetails
+        Dim scripts As New SortedSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        Try
+            Using zs As New SevenZipExtractor(FileName)
+                For Each entry As ArchiveFileInfo In zs.ArchiveFileData
+                    If Not entry.IsDirectory AndAlso entry.FileName.EndsWith(".mis", StringComparison.OrdinalIgnoreCase) Then
+                        AddMisFile(zs, entry, details, scripts)
+                    End If
+                Next
+            End Using
+            details.Scripts = String.Join(", ", scripts)
+        Catch ex As Exception
+            details.ErrorMessage = ex.ToString
+        End Try
+        Return details
+    End Function
+
+    ''' <summary>
+    ''' Extracts one .mis and folds what it says into details (game from the first valid file;
+    ''' NewDark if any file has it; scripts from all files).
+    ''' </summary>
+    Private Sub AddMisFile(zs As SevenZipExtractor, entry As ArchiveFileInfo, details As MissionDetails, scripts As SortedSet(Of String))
+        details.MisCount += 1
+        If entry.Size <= 0 OrElse entry.Size > Integer.MaxValue Then Exit Sub
+        Dim misBuf(CInt(entry.Size) - 1) As Byte
+        zs.ExtractFile(entry.Index, New MemoryStream(misBuf))
+        Dim a As MisAnalysis = AnalyzeMis(misBuf)
+        If Not a.IsValid Then Exit Sub
+        If details.Game = Game.Unk Then details.Game = a.Game
+        If a.NewDark Then details.NewDark = True
+        For Each s As String In a.Scripts
+            scripts.Add(s)
+        Next
+    End Sub
+
+    ''' <summary>What a single .mis file says about itself.</summary>
+    Public Class MisAnalysis
+        Public IsValid As Boolean
+        Public Game As Game = Game.Unk
+        Public NewDark As Boolean
+        Public Scripts As New List(Of String)
+    End Class
+
+    ' Script modules every mission of that game loads; anything else is a custom script the FM needs.
+    Private ReadOnly StandardScripts As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {"convict", "gen", "allobjs"}
+    Private ReadOnly ValidModuleName As New Regex("^[A-Za-z0-9_.\-]{2,}$")
+    Private ReadOnly MissionModuleName As New Regex("^miss\d+$", RegexOptions.IgnoreCase)
+
+    ''' <summary>
+    ''' True for script modules the player may need to have: not the standard game modules, not the
+    ''' per-mission modules of the original campaigns (miss01, miss16...), and not stray file names
+    ''' (e.g. a .gam) that sometimes end up in a slot.
+    ''' </summary>
+    Private Function IsCustomScript(name As String) As Boolean
+        Return Not StandardScripts.Contains(name) AndAlso Not MissionModuleName.IsMatch(name) AndAlso Not name.Contains(".")
+    End Function
+
+    ''' <summary>
+    ''' Analyses a .mis (Dark Engine "tag file"). Rules checked against 79 labelled .mis files:
+    '''   MAPPARAM chunk -> SS2, else FOG -> T2, else DARKMISS -> T1.
+    '''   WREXT chunk -> built with NewDark.
+    ''' Falls back to the original byte-pattern rules if the table of contents can't be read.
+    ''' </summary>
+    Public Function AnalyzeMis(data As Byte()) As MisAnalysis
+        Dim result As New MisAnalysis
+        Dim chunks As Dictionary(Of String, KeyValuePair(Of Integer, Integer)) = ReadTagFileToc(data)
+        If chunks IsNot Nothing Then
+            result.IsValid = True
+            If chunks.ContainsKey("MAPPARAM") Then
+                result.Game = Game.SS2
+            ElseIf chunks.ContainsKey("FOG") Then
+                result.Game = Game.T2
+            ElseIf chunks.ContainsKey("DARKMISS") Then
+                result.Game = Game.T1
+            End If
+            result.NewDark = chunks.ContainsKey("WREXT")
+            Dim scr As KeyValuePair(Of Integer, Integer)
+            If chunks.TryGetValue("ScrModules", scr) Then
+                For Each name As String In ReadScriptModules(data, scr.Key, scr.Value)
+                    If IsCustomScript(name) AndAlso Not result.Scripts.Contains(name) Then result.Scripts.Add(name)
+                Next
+            End If
+            If result.Game <> Game.Unk Then Return result
+        End If
+
+        ' Original rules (byte patterns anywhere in the file).
+        If PatternExists(data, New Byte() {&HDE, &HAD, &HBE, &HEF}) Then
+            result.IsValid = True
+            If PatternExists(data, ASCII.GetBytes("HIT_EXPLOSION")) Then
+                result.Game = Game.T2
+            ElseIf PatternExists(data, ASCII.GetBytes("Electro Shock")) Then
+                result.Game = Game.SS2
+            Else
+                result.Game = Game.T1
+            End If
+        End If
+        Return result
+    End Function
+
+    ''' <summary>
+    ''' Reads the table of contents of a tag file: name -> (data offset, data size).
+    ''' Header: uint32 TOC offset at 0, DE AD BE EF at 0x10C, chunks from 0x110.
+    ''' TOC: uint32 count, then 20-byte entries {name[12], uint32 chunk offset, uint32 data size};
+    ''' each chunk has a 24-byte header before its data. Returns Nothing if anything doesn't add up.
+    ''' </summary>
+    Private Function ReadTagFileToc(data As Byte()) As Dictionary(Of String, KeyValuePair(Of Integer, Integer))
+        If data Is Nothing OrElse data.Length < &H114 Then Return Nothing
+        Dim tocOffset As Long = BitConverter.ToUInt32(data, 0)
+        If tocOffset < &H110 OrElse tocOffset + 4 > data.Length Then Return Nothing
+        Dim count As Long = BitConverter.ToUInt32(data, CInt(tocOffset))
+        If tocOffset + 4 + count * 20 > data.Length Then Return Nothing
+
+        Dim chunks As New Dictionary(Of String, KeyValuePair(Of Integer, Integer))(StringComparer.Ordinal)
+        For i As Long = 0 To count - 1
+            Dim p As Integer = CInt(tocOffset + 4 + i * 20)
+            Dim name As String = ReadCString(data, p, 12)
+            Dim chunkOffset As Long = BitConverter.ToUInt32(data, p + 12)
+            Dim size As Long = BitConverter.ToUInt32(data, p + 16)
+            If chunkOffset + 24 + size > data.Length Then Return Nothing
+            If name <> "" AndAlso Not chunks.ContainsKey(name) Then
+                chunks.Add(name, New KeyValuePair(Of Integer, Integer)(CInt(chunkOffset + 24), CInt(size)))
+            End If
+        Next
+        Return chunks
+    End Function
+
+    ''' <summary>
+    ''' ScrModules holds one 128-byte slot per module: a NUL-terminated name, then leftover memory.
+    ''' Some slots are pure garbage, so only names that look like file names are kept.
+    ''' Returned lower-case without ".osm".
+    ''' </summary>
+    Private Function ReadScriptModules(data As Byte(), offset As Integer, size As Integer) As List(Of String)
+        Dim names As New List(Of String)
+        Dim slot As Integer = If(size Mod 128 = 0, 128, 1)
+        Dim p As Integer = offset
+        While p < offset + size
+            Dim name As String = ReadCString(data, p, Math.Min(If(slot = 1, size, slot), offset + size - p))
+            If slot = 1 Then
+                p += name.Length + 1
+            Else
+                p += slot
+            End If
+            If name.EndsWith(".osm", StringComparison.OrdinalIgnoreCase) Then name = name.Substring(0, name.Length - 4)
+            If ValidModuleName.IsMatch(name) Then names.Add(name.ToLowerInvariant)
+        End While
+        Return names
+    End Function
+
+    Private Function ReadCString(data As Byte(), start As Integer, maxLen As Integer) As String
+        Dim len As Integer = 0
+        While len < maxLen AndAlso start + len < data.Length AndAlso data(start + len) <> 0
+            len += 1
+        End While
+        Return Encoding.ASCII.GetString(data, start, len)
     End Function
 
     Private Function GetNums(ByVal strIn As String) As String

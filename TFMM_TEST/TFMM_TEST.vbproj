@@ -152,4 +152,12 @@
   <Target Name="AfterBuild">
   </Target>
   -->
+  <!-- TFMM's runtime files (SQLite.Interop.dll in x86\x64, WindowsAPICodePack, 7z.dll, ffmpeg.exe)
+       aren't copied through the project reference, so copy TFMM's whole output folder here. -->
+  <Target Name="CopyTfmmRuntimeFiles" AfterTargets="Build">
+    <ItemGroup>
+      <TfmmRuntimeFile Include="$(MSBuildProjectDirectory)\..\fmselDotNet\bin\$(Configuration)\**\*" Exclude="$(MSBuildProjectDirectory)\..\fmselDotNet\bin\$(Configuration)\**\*.xml" />
+    </ItemGroup>
+    <Copy SourceFiles="@(TfmmRuntimeFile)" DestinationFiles="@(TfmmRuntimeFile->'$(OutDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

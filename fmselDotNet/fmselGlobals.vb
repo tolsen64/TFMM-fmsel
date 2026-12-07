@@ -19,6 +19,8 @@ Module tfmsGlobals
         Directory
         InstallFolder
         Hash
+        NewDark
+        Scripts
     End Enum
 
     Private ReadOnly _logLock As New Object

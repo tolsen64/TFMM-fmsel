@@ -25,10 +25,28 @@ Module SQLite
                 Cmd.CommandText = My.Settings.CreateTableUserNotes
                 Cmd.ExecuteNonQuery()
             End Using
+            AddColumnIfMissing(Conn, "FMFiles", "NewDark", "INT")      'NULL = not scanned yet
+            AddColumnIfMissing(Conn, "FMFiles", "Scripts", "TEXT")
         End Using
         dtMissions = GetAllMissionsFromDb()
         dvMissions = New DataView(dtMissions)
         If Not ViewAllMissions Then dvMissions.RowFilter = "Ver = '" & GameVersion & "'"
+    End Sub
+
+    ''' <summary>
+    ''' Upgrades databases created by older versions in place.
+    ''' </summary>
+    Private Sub AddColumnIfMissing(conn As SQLiteConnection, table As String, column As String, type As String)
+        Using cmd As New SQLiteCommand($"PRAGMA table_info({table})", conn)
+            Using r As SQLiteDataReader = cmd.ExecuteReader
+                While r.Read
+                    If String.Equals(r("name").ToString, column, StringComparison.OrdinalIgnoreCase) Then Exit Sub
+                End While
+            End Using
+        End Using
+        Using cmd As New SQLiteCommand($"ALTER TABLE {table} ADD COLUMN {column} {type}", conn)
+            cmd.ExecuteNonQuery()
+        End Using
     End Sub
 
     Private Function CreateDbCommand(cmdText As String) As SQLiteCommand
@@ -57,7 +75,8 @@ Module SQLite
     End Function
 
     Public Function GetAllMissionsFromDb() As DataTable
-        GetAllMissionsFromDb = dbExecuteQuery(My.Settings.SelectAllFMFiles)
+        ' Column order must match the cols enum (NewDark/Scripts were added after the original 13).
+        GetAllMissionsFromDb = dbExecuteQuery("SELECT rowid, Ver, Filename, FileSize, MissionName, Author, ReleaseDate, Rating, Completed, FileTypes, Directory, InstallFolder, Hash, NewDark, Scripts FROM FMFiles")
     End Function
 
     Public Function GetUserNotesFromDb(rowid As Integer) As String
@@ -101,6 +120,7 @@ Module SQLite
                         cmd.Parameters.Add("@Content", DbType.Binary, bytes.Length).Value = bytes
                         cmd.ExecuteNonQuery()
                     Next
+                    UpdateMissionDetails(conn, mi.rowid, mi.NewDark, mi.Scripts)
                 End If
             End Using
         End Using
@@ -149,6 +169,29 @@ Module SQLite
             .Connection.Close()
         End With
     End Sub
+
+    Public Sub UpdateMissionDetails(rowid As Integer, newDark As Boolean, scripts As String)
+        Using conn As New SQLiteConnection(ConnStr)
+            conn.Open()
+            UpdateMissionDetails(conn, rowid, newDark, scripts)
+        End Using
+    End Sub
+
+    Private Sub UpdateMissionDetails(conn As SQLiteConnection, rowid As Integer, newDark As Boolean, scripts As String)
+        Using cmd As New SQLiteCommand("UPDATE FMFiles SET NewDark = @NewDark, Scripts = @Scripts WHERE rowid = @rowid", conn)
+            cmd.Parameters.AddWithValue("@NewDark", If(newDark, 1, 0))
+            cmd.Parameters.AddWithValue("@Scripts", If(scripts, ""))
+            cmd.Parameters.AddWithValue("@rowid", rowid)
+            cmd.ExecuteNonQuery()
+        End Using
+    End Sub
+
+    ''' <summary>
+    ''' Missions synced before TFMM read NewDark/Scripts from the .mis files.
+    ''' </summary>
+    Public Function GetMissionsWithoutDetailsFromDb() As DataTable
+        Return dbExecuteQuery("SELECT rowid, Filename, Directory, Ver FROM FMFiles WHERE NewDark IS NULL")
+    End Function
 
     ''' <summary>
     ''' rowid, Filename, Directory, Hash for every mission in the DB.

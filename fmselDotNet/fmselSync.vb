@@ -98,6 +98,50 @@ Module fmselSync
         Next
     End Sub
 
+    ''' <summary>
+    ''' Reads the .mis files of every mission that has no NewDark/Scripts info yet (synced by an older
+    ''' version). Ver is left alone, since the user may have corrected it; disagreements are logged.
+    ''' Raises the same SyncInfo progress/completion events as a sync.
+    ''' </summary>
+    Public Async Sub RescanMissionDetails()
+        Dim result As New SyncInfoEventArgs With {.IsComplete = True}
+        Try
+            Await Task.Run(Sub() RescanMissionDetailsCore(result))
+        Catch ex As Exception
+            WriteLog("RescanMissionDetails failed: " & ex.ToString)
+        Finally
+            RaiseEvent SyncInfo(Nothing, result)
+        End Try
+    End Sub
+
+    Private Sub RescanMissionDetailsCore(result As SyncInfoEventArgs)
+        Dim rows As DataTable = GetMissionsWithoutDetailsFromDb()
+        WriteLog("Rescan: " & rows.Rows.Count & " missions without details")
+        For i As Integer = 0 To rows.Rows.Count - 1
+            Dim dr As DataRow = rows.Rows(i)
+            Dim rowid As Integer = CInt(dr("rowid"))
+            Dim archive As String = Path.Combine(dr("Directory").ToString.Trim, dr("Filename").ToString.Trim)
+            RaiseEvent SyncInfo(Nothing, New SyncInfoEventArgs With {.FileCount = rows.Rows.Count, .Filename = dr("Filename").ToString, .Index = i})
+            If Not File.Exists(archive) Then Continue For   'offline share or deleted: try again next time
+
+            Try
+                Dim d As map.MissionDetails = map.ScanMissionDetails(archive)
+                If d.ErrorMessage IsNot Nothing Then
+                    WriteLog("Rescan: could not read " & archive & ": " & d.ErrorMessage)
+                    Continue For
+                End If
+                UpdateMissionDetails(rowid, d.NewDark, d.Scripts)
+                result.Details(rowid) = d
+                Dim storedVer As String = dr("Ver").ToString
+                If d.Game <> map.Game.Unk AndAlso d.Game.ToString <> storedVer Then
+                    WriteLog($"Rescan: {archive} is listed as {storedVer}, but its .mis files say {d.Game}. Double-click its Ver cell to change it if the list is wrong.")
+                End If
+            Catch ex As Exception
+                WriteLog("Rescan: error processing " & archive & ": " & ex.ToString)
+            End Try
+        Next
+    End Sub
+
     Public Async Function ParseMissionFile(filename As String) As Task(Of map.MissionInfo)
         Debug.WriteLine("ParseMissionFile: " & filename)
         Dim FileHashList As DataTable = Await Task.Run(Function() GetFileHashListFromDb()).ConfigureAwait(False)

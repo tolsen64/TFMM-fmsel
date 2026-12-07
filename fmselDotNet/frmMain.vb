@@ -3,6 +3,7 @@ Imports System.ComponentModel
 Imports System.Drawing
 Imports System.Globalization
 Imports System.IO
+Imports System.Text.RegularExpressions
 Imports System.Windows.Forms
 Imports PluginContracts
 Imports SevenZip
@@ -19,6 +20,7 @@ Public Class frmMain
     Dim WithEvents cbMaxCash As CheckBox
     Dim WithEvents cbReturnToTFMM As CheckBox
     Dim WithEvents cbOpenMissionNotes As CheckBox
+    Dim WithEvents mnuRescanDetails As ToolStripMenuItem
     Private Const UserCfg As String = "USER.CFG"
 
     Private Sub frmMain_Load(sender As Object, e As EventArgs) Handles Me.Load
@@ -45,6 +47,14 @@ Public Class frmMain
 
         gridFMs.Columns.RemoveAt(cols.Rating)
         gridFMs.Columns.Insert(cols.Rating, New RatingColumn With {.HeaderText = "Rating", .DataPropertyName = .HeaderText, .Name = "colRating", .SortMode = DataGridViewColumnSortMode.Automatic})
+        ' Details read from the .mis files. Added here (indexes cols.NewDark / cols.Scripts), shown after Completed.
+        gridFMs.AutoGenerateColumns = False
+        gridFMs.Columns.Add(New DataGridViewTextBoxColumn With {.Name = "colNewDark", .HeaderText = "NewDark", .DataPropertyName = "NewDark", .ReadOnly = True, .Width = 60,
+                            .ToolTipText = "Built with NewDark (needs NewDark to play). Blank doesn't guarantee it runs without it."})
+        gridFMs.Columns.Add(New DataGridViewTextBoxColumn With {.Name = "colScripts", .HeaderText = "Scripts", .DataPropertyName = "Scripts", .ReadOnly = True, .Width = 120,
+                            .ToolTipText = "Custom script modules the mission loads (beyond the game's own)."})
+        gridFMs.Columns(cols.NewDark).DisplayIndex = gridFMs.Columns(cols.Completed).DisplayIndex + 1
+        gridFMs.Columns(cols.Scripts).DisplayIndex = gridFMs.Columns(cols.NewDark).DisplayIndex + 1
         gridFMs.DataSource = dvMissions
         UpdateCounts()
 
@@ -81,6 +91,10 @@ Public Class frmMain
 
         cbOpenMissionNotes = New CheckBox With {.Text = "Open Mission Notes"}
         ToolStrip1.Items.Add(New ToolStripControlHost(cbOpenMissionNotes) With {.Alignment = ToolStripItemAlignment.Right})
+
+        mnuRescanDetails = New ToolStripMenuItem("Rescan Mission Details") With {
+            .ToolTipText = "Read NewDark and Scripts info for missions synced by an older version of TFMM."}
+        FileToolStripMenuItem.DropDownItems.Insert(FileToolStripMenuItem.DropDownItems.IndexOf(ToolStripMenuItem1), mnuRescanDetails)
 
         SetMenuItemVisibility()
 
@@ -233,7 +247,7 @@ Public Class frmMain
         If ss.Count > 0 Then
             For Each s As String In ss
                 Dim t As String = s.EscapeLike
-                fltr &= "(Filename LIKE '%" & t & "%' OR MissionName LIKE '%" & t & "%' OR Author LIKE '%" & t & "%' OR FileTypes LIKE '%" & t & "%') AND "
+                fltr &= "(Filename LIKE '%" & t & "%' OR MissionName LIKE '%" & t & "%' OR Author LIKE '%" & t & "%' OR FileTypes LIKE '%" & t & "%' OR Scripts LIKE '%" & t & "%') AND "
             Next
         Else
             fltr &= "1=1"
@@ -284,7 +298,7 @@ Public Class frmMain
         End If
         Dim installFolder As String = row.Cells(cols.InstallFolder).Value.ToString
         Dim sourceZip As String = Path.Combine(row.Cells(cols.Directory).Value.ToString, row.Cells(cols.FileName).Value.ToString)
-        Dim destFldr As String = Path.Combine(FMRootPath, installFolder)
+        Dim destFldr As String = Path.Combine(InstallRoot, installFolder)
 
         If cbOpenMissionNotes.Checked Then OpenMissionNotes(lastRowId)
 
@@ -314,20 +328,133 @@ Public Class frmMain
         End If
 
         Try
+            FixMissFlags(destFldr)
+        Catch ex As Exception
+            log("FixMissFlags failed for " & destFldr & ": " & ex.Message)   'not worth blocking the launch
+        End Try
+        Try
+            ExcludeConflictingMods(destFldr)
+        Catch ex As Exception
+            log("ExcludeConflictingMods failed for " & destFldr & ": " & ex.Message)
+        End Try
+
+        Try
             MakeBakup(Path.Combine(destFldr, UserCfg))
             ApplyMaxCash(Path.Combine(destFldr, UserCfg))
             SelectedFM = installFolder      'throws if it doesn't fit the game's buffer
+            ' The game loads FMs from its fm_path unless the selector hands back a different root.
+            If InstallDirSetting <> "" Then FMRootPath = InstallRoot
         Catch ex As Exception
             log("Launch failed for " & installFolder & ": " & ex.ToString)
             MsgBox("Can't launch fan mission. " & ex.Message, MsgBoxStyle.Critical)
             Exit Sub
         End Try
+        If FmPathMismatch Then
+            log($"Warning: {GameName}'s fm_path is ""{FMRootPath}"" but missions install into ""{InstallRoot}"". If the game starts the original missions, set fm_path to the install folder (Settings > Use install folder).")
+        End If
         RunAfterGameExit = cbReturnToTFMM.Checked
         FMSelReturnValue = eFMSelReturn.kSelFMRet_OK
         Close()
     End Sub
 
     Private UnzipDestFolder As String = ""
+    ''' <summary>
+    ''' NewDark games (T1/T2/SS2). When the FM ships its own gamesys (.gam) or mission (.mis) files and
+    ''' a folder in the game's uber_mod_path has a file of the same name, that mod would override the
+    ''' FM's copy (search order: uber_mod_path, then FM folder, then mod_path), e.g. a newer shock2.gam
+    ''' replacing the 2003 one an old SS2 FM was built against. Such mod folders are excluded for this
+    ''' launch via sModExcludePaths. Always sets the excludes (empty when nothing conflicts).
+    ''' </summary>
+    ''' <returns>The excluded uber_mod_path entries.</returns>
+    Private Function ExcludeConflictingMods(fmFolder As String) As List(Of String)
+        Dim excluded As New List(Of String)
+        If GameVersion = "T3" Then Return excluded
+
+        Dim fmFiles As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        For Each pattern As String In {"*.gam", "*.mis"}
+            For Each fi As FileInfo In New DirectoryInfo(fmFolder).GetFiles(pattern)
+                fmFiles.Add(fi.Name)
+            Next
+        Next
+
+        If fmFiles.Count > 0 AndAlso File.Exists(CamModIniPath) Then
+            Dim uberLine As New Regex("^\s*uber_mod_path\s+(.+?)\s*$", RegexOptions.IgnoreCase)
+            For Each line As String In File.ReadAllLines(CamModIniPath, System.Text.Encoding.Default)
+                Dim m As Match = uberLine.Match(line)
+                If Not m.Success Then Continue For
+                For Each entry As String In m.Groups(1).Value.Split("+"c)
+                    Dim modPath As String = entry.Trim
+                    If modPath = "" OrElse excluded.Contains(modPath) Then Continue For
+                    Dim modDir As String = Path.Combine(GamePath, modPath)
+                    If Not Directory.Exists(modDir) Then Continue For
+                    Dim clashes As List(Of String) = fmFiles.Where(Function(f) File.Exists(Path.Combine(modDir, f))).ToList
+                    If clashes.Count > 0 Then
+                        ' Excludes match the end of a mod path, so drop a leading ".\".
+                        excluded.Add(If(modPath.StartsWith(".\") OrElse modPath.StartsWith("./"), modPath.Substring(2), modPath))
+                        log($"Mod conflict: uber_mod_path ""{modPath}"" has {String.Join(", ", clashes)}, which would override this FM's own copy; excluding it for this mission.")
+                    End If
+                Next
+            Next
+        End If
+
+        ModExcludePaths = String.Join("+", excluded)   'throws if it doesn't fit the game's buffer
+        Return excluded
+    End Function
+
+    ''' <summary>
+    ''' Thief 1/2 only. Makes sure MISSFLAG.STR can't send the player into an original-game mission:
+    ''' every mission number below the FM's highest missNN.mis that the FM doesn't contain is marked
+    ''' "skip" (e.g. old T1 FMs left miss_1 as "no_loadout", so New Game started Keeper's Training).
+    ''' Missions the FM ships itself are never touched. The first change backs the file up as
+    ''' missflag.str.tfmm.bak. Safe to run on every launch.
+    ''' </summary>
+    ''' <returns>Number of mission entries changed or added.</returns>
+    Private Function FixMissFlags(fmFolder As String) As Integer
+        If GameVersion <> "T1" AndAlso GameVersion <> "T2" Then Return 0
+        Dim flagFile As String = Path.Combine(fmFolder, "strings", "missflag.str")
+        If Not File.Exists(flagFile) Then Return 0
+
+        ' Missions the FM actually contains.
+        Dim misName As New Regex("^miss(\d+)\.mis$", RegexOptions.IgnoreCase)
+        Dim present As New HashSet(Of Integer)
+        For Each fi As FileInfo In New DirectoryInfo(fmFolder).GetFiles("*.mis")
+            Dim m As Match = misName.Match(fi.Name)
+            If m.Success Then present.Add(CInt(m.Groups(1).Value))
+        Next
+        If present.Count = 0 Then Return 0
+
+        Dim enc As System.Text.Encoding = System.Text.Encoding.Default
+        Dim lines As New List(Of String)(File.ReadAllLines(flagFile, enc))
+        Dim entry As New Regex("^(\s*miss_(\d+)\s*:\s*)""([^""]*)""(.*)$", RegexOptions.IgnoreCase)
+        Dim listed As New HashSet(Of Integer)
+        Dim changed As New List(Of Integer)
+        For i As Integer = 0 To lines.Count - 1
+            Dim m As Match = entry.Match(lines(i))
+            If Not m.Success Then Continue For
+            Dim num As Integer = CInt(m.Groups(2).Value)
+            listed.Add(num)
+            Dim flags As String() = m.Groups(3).Value.Split(","c).Select(Function(f) f.Trim.ToLowerInvariant).ToArray
+            If Not present.Contains(num) AndAlso Not flags.Contains("skip") Then
+                lines(i) = m.Groups(1).Value & """skip""" & m.Groups(4).Value
+                changed.Add(num)
+            End If
+        Next
+        ' Original missions the file doesn't mention at all would be played too.
+        For num As Integer = 1 To present.Max
+            If Not present.Contains(num) AndAlso Not listed.Contains(num) Then
+                lines.Add("miss_" & num & ": ""skip""")
+                changed.Add(num)
+            End If
+        Next
+        If changed.Count = 0 Then Return 0
+
+        Dim bak As String = flagFile & ".tfmm.bak"
+        If Not File.Exists(bak) Then File.Copy(flagFile, bak)
+        File.WriteAllLines(flagFile, lines, enc)
+        log("MISSFLAG.STR in " & fmFolder & ": marked mission(s) " & String.Join(", ", changed) & " as skip (not part of this FM)")
+        Return changed.Count
+    End Function
+
     Private Sub UnzipMission(sourceZip As String, destFldr As String)
         log("UnzipMission(""" & sourceZip & ", """ & destFldr & """")
         UnzipDestFolder = destFldr
@@ -395,17 +522,17 @@ Public Class frmMain
         log("ZipSaves")
         Dim lst As New List(Of String)
         If GameVersion = "SS2" Then
-            For Each di As DirectoryInfo In New DirectoryInfo(Path.Combine(FMRootPath, GetGridValue(cols.InstallFolder))).GetDirectories("save_*")
+            For Each di As DirectoryInfo In New DirectoryInfo(Path.Combine(InstallRoot, GetGridValue(cols.InstallFolder))).GetDirectories("save_*")
                 For Each fi As FileInfo In di.GetFiles()
                     lst.Add(fi.FullName)
                 Next
             Next
         ElseIf GameVersion = "T3" Then
-            For Each fi As FileInfo In New DirectoryInfo(Path.Combine(FMRootPath, GetGridValue(cols.InstallFolder), "SaveGames")).GetFiles("*.*", SearchOption.AllDirectories)
+            For Each fi As FileInfo In New DirectoryInfo(Path.Combine(InstallRoot, GetGridValue(cols.InstallFolder), "SaveGames")).GetFiles("*.*", SearchOption.AllDirectories)
                 lst.Add(fi.FullName)
             Next
         Else
-            For Each fi As FileInfo In New DirectoryInfo(Path.Combine(FMRootPath, GetGridValue(cols.InstallFolder))).GetFiles("*.sav", SearchOption.AllDirectories)
+            For Each fi As FileInfo In New DirectoryInfo(Path.Combine(InstallRoot, GetGridValue(cols.InstallFolder))).GetFiles("*.sav", SearchOption.AllDirectories)
                 lst.Add(fi.FullName)
             Next
         End If
@@ -439,7 +566,7 @@ Public Class frmMain
 
         Dim MissionName As String = GetGridValue(cols.MissionName)
         If MissionName = "" Then MissionName = GetGridValue(cols.FileName)
-        Dim InstPath As String = Path.Combine(FMRootPath, GetGridValue(cols.InstallFolder))
+        Dim InstPath As String = Path.Combine(InstallRoot, GetGridValue(cols.InstallFolder))
 
         If Not Directory.Exists(InstPath) Then
             MsgBox(MissionName & " is not installed.", MsgBoxStyle.Information)
@@ -509,11 +636,18 @@ Public Class frmMain
                             pbSyncProg.Visible = False
                             lblSyncProg.Visible = False
                             btnSync.Visible = True
+                            mnuRescanDetails.Enabled = True
                             For Each kv As KeyValuePair(Of Integer, FileInfo) In e.MovedFiles
                                 For Each dr As DataRow In dtMissions.Select("rowid=" & kv.Key)
                                     dr("Filename") = kv.Value.Name
                                     dr("Directory") = kv.Value.DirectoryName
                                     dr("FileSize") = kv.Value.Length
+                                Next
+                            Next
+                            For Each kv As KeyValuePair(Of Integer, BoycoT.TFMM.MissionDetails) In e.Details
+                                For Each dr As DataRow In dtMissions.Select("rowid=" & kv.Key)
+                                    dr("NewDark") = If(kv.Value.NewDark, 1, 0)
+                                    dr("Scripts") = kv.Value.Scripts
                                 Next
                             Next
                             For Each rowid As Integer In e.RemovedRowIds
@@ -561,6 +695,8 @@ Public Class frmMain
             dr("FileTypes") = mi.FileTypes
             dr("Directory") = mi.ArchiveFile.DirectoryName
             dr("InstallFolder") = mi.InstallDirName
+            dr("NewDark") = If(mi.NewDark, 1, 0)
+            dr("Scripts") = If(mi.Scripts, "")
             dtMissions.Rows.Add(dr)
             dtMissions.AcceptChanges()
         End If
@@ -570,6 +706,9 @@ Public Class frmMain
         Select Case e.ColumnIndex
             Case cols.Ver
                 e.Value = If(My.Resources.ResourceManager.GetObject(e.Value & vbNullString), My.Resources.err)
+            Case cols.NewDark
+                e.Value = If(e.Value Is Nothing OrElse IsDBNull(e.Value) OrElse CInt(e.Value) = 0, "", "Yes")
+                e.FormattingApplied = True
             Case cols.FileSize
                 e.Value = If(e.Value Is Nothing OrElse IsDBNull(e.Value), "", FormatFileSize(CLng(e.Value)))
             Case cols.Released
@@ -612,7 +751,7 @@ Public Class frmMain
         With CType(gridFMs.Rows.Item(gridFMs.SelectedCells(0).RowIndex), DataGridViewRow)
             Dim GameVer As String = .Cells(cols.Ver).Value.ToString
             Dim GameIsMatch As Boolean = (GameVer = GameVersion)
-            Dim GameIsInstalled As Boolean = Directory.Exists(Path.Combine(FMRootPath, .Cells(cols.InstallFolder).Value.ToString))
+            Dim GameIsInstalled As Boolean = Directory.Exists(Path.Combine(InstallRoot, .Cells(cols.InstallFolder).Value.ToString))
             mnuPlayFanMission.Visible = GameIsMatch
             cmnuPlayFanMission.Visible = GameIsMatch
             btnUninstallFanMission.Visible = GameIsInstalled
@@ -673,7 +812,23 @@ Public Class frmMain
         log("btnSync_Click")
         RemoveHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
         btnSync.Visible = False
+        mnuRescanDetails.Enabled = False
         SyncMissionFolders()
+    End Sub
+
+    Private Sub mnuRescanDetails_Click(sender As Object, e As EventArgs) Handles mnuRescanDetails.Click
+        log("mnuRescanDetails_Click")
+        Dim pending As Integer = dtMissions.Select("NewDark IS NULL").Length
+        If pending = 0 Then
+            MsgBox("All missions already have NewDark/Scripts details.", MsgBoxStyle.Information)
+            Exit Sub
+        End If
+        If MsgBox(pending.ToString("N0", CultureInfo.CurrentCulture) & " missions need their .mis files read. This opens each archive once, so it can take a while on a large library. Start now?",
+                  MsgBoxStyle.Question Or MsgBoxStyle.YesNo) <> MsgBoxResult.Yes Then Exit Sub
+        RemoveHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
+        btnSync.Visible = False
+        mnuRescanDetails.Enabled = False
+        RescanMissionDetails()
     End Sub
 
     Private Sub mnuMissions_Click(sender As Object, e As EventArgs) Handles mnuAllMissions.Click, mnuOnlyGameMissions.Click
@@ -701,7 +856,8 @@ Public Class frmMain
         "GameVerRaw: " & GameVersionRaw & vbCrLf &
         "GameVer: " & GameVersion & vbCrLf &
         "GameName: " & GameName & vbCrLf &
-        "FMRootPath: " & FMRootPath & vbCrLf
+        "FMRootPath: " & FMRootPath & vbCrLf &
+        "Install folder: " & InstallRoot & If(InstallDirSetting = "", " (fm_path)", " (Settings)") & vbCrLf
         MsgBox(gInfo)
     End Sub
 
@@ -714,7 +870,7 @@ Public Class frmMain
             Case cols.FileName
                 Process.Start(Path.Combine(gridFMs.Item(cols.Directory, e.RowIndex).Value.ToString, gridFMs.Item(cols.FileName, e.RowIndex).Value.ToString))
             Case cols.InstallFolder
-                Dim InstPath As String = Path.Combine(FMRootPath, GetGridValue(cols.InstallFolder))
+                Dim InstPath As String = Path.Combine(InstallRoot, GetGridValue(cols.InstallFolder))
                 If Directory.Exists(InstPath) Then
                     Process.Start(InstPath)
                 Else
