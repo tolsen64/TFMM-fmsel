@@ -2,11 +2,11 @@
 ### A Thief 1,2,3 & System Shock 2 Mission Loader
 Fan Mission Selector for the NewDark versions of System Shock 2, Thief 1 &amp; Thief 2 and for the Sneaky Upgraded version of Thief 3. You need to have the .NET Framework 4.8 installed on your pc for this to work.
 
-[Discussion thread on TTLG.com](http://www.ttlg.com/forums/showthread.php?t=135810) | [Demo video of latest build](https://www.youtube.com/watch?v=ZwENQX5gC8g)
+[Discussion thread on TTLG.com](http://www.ttlg.com/forums/showthread.php?t=135810)
 
 ![](http://i.imgur.com/lVJJLfy.jpg)
 
-## Thief Fan Mission Manager (TFMM) vX.Y
+## Thief Fan Mission Manager (TFMM) v26.12.7
 
 A fan mission manager for **Thief 1/Gold**, **Thief 2** and **System Shock 2** (NewDark) and **Thief: Deadly Shadows** (Sneaky Upgrade). It replaces the games' built-in FMSel: pick a mission from your archive library and TFMM installs it and starts the game.
 
