@@ -1,34 +1,55 @@
 # Thief Fan Mission Manager
 ### A Thief 1,2,3 & System Shock 2 Mission Loader
-Fan Mission Selector for the NewDark versions of System Shock 2, Thief 1 &amp; Thief 2 and for the Sneaky Upgraded version of Thief 3. You need to have the .NET Framework 4.6.1 installed on your pc for this to work.
+Fan Mission Selector for the NewDark versions of System Shock 2, Thief 1 &amp; Thief 2 and for the Sneaky Upgraded version of Thief 3. You need to have the .NET Framework 4.8 installed on your pc for this to work.
 
 [Discussion thread on TTLG.com](http://www.ttlg.com/forums/showthread.php?t=135810) | [Demo video of latest build](https://www.youtube.com/watch?v=ZwENQX5gC8g)
 
 ![](http://i.imgur.com/lVJJLfy.jpg)
 
-## INSTALLATION:
+## Thief Fan Mission Manager (TFMM) vX.Y
 
-1. Download the [archive](https://github.com/tolsen64/TFMM-fmsel/raw/master/Release.7z) from this page and unzip its contents to a folder of your choosing. Don't put it in a game folder, but put it in its own folder. All games will be configured to run this launcher.
-2. Edit the cam_mod.ini file for each NewDark game to use this launcher instead of fmsel.
-3. Edit the SneakyOptions.ini file to use this launcher instead of fmsel.
-4. When the launcher is opened the first time, go into settings and define your fan mission archive folder(s).
-5. After the folders are defined, click the Sync FM button at the bottom to begin parsing mission files. You might not see anything in the grid for a few minutes.
-6. Once the mission have been parsed and the grid is populated, you are ready to go. Whenever you add or delete a mission archive, be sure to re-sync.
+A fan mission manager for **Thief 1/Gold**, **Thief 2** and **System Shock 2** (NewDark) and **Thief: Deadly Shadows** (Sneaky Upgrade). It replaces the games' built-in FMSel: pick a mission from your archive library and TFMM installs it and starts the game.
 
-## USAGE TIPS:
+### Requirements
+- Windows with .NET Framework 4.8
+- Thief 1/Gold and Thief 2 with NewDark (included in TFix / T2Fix)
+- System Shock 2 with NewDark 2.4 or later (SS2Tool)
+- Thief: Deadly Shadows with the Sneaky Upgrade
 
-1. Edit MissionName, Author, ReleaseDate by clicking in the cell and start typing, or click 2-3 times for it to enter edit mode. Changes are saved as you click out of the row.
-2. Copy metadata from one mission to another by dragging the source row to the target row.
-3. If the detected mission type (Ver column) is incorrect, double-click to change it.
-4. Click on the stars in the Rating column to set your rating for each mission. Click the very left edge of the first star to set it to zero.
-5. Use the Status column to keep track what what missions are in progress or completed and what difficulty you completed. The older choices of No, Yes, Normal, Hard, Expert were left in for backward compatibility and will be removed in the future. Change any status' which use these and don't use them going forward.
-6. Use the User Notes tab for each mission to keep notes about that mission.
-7. Type in the Filter textbox to search by FileName, MissionName, and Author. Clear the textbox to show all missions.
-8. Click the Sync button after missions have been added or deleted from your archive folder to update the mission list.
-9. The Max Cash checkbox (for T1 & T2) gives you the maximum cash available to use for loadouts.
-10. Click the down-arrow next to the Play Fan Mission button to play the original missions.
-11. Double-clicking in a file or folder column will open the file or folder with the default program.
-12. Closing the program by using the Exit menu item or closing the main window will exit without launching the game.
-13. Don't forget to click Help / About & Tips for these tips and donation links to support development if you like the launcher.
+### Install
+1. Download `TFMM-vX.Y.zip` below and unzip it into its own folder (not a game folder, not Program Files).
+2. Follow **TFMM Setup Guide.html** in that folder. It walks through connecting each game, step by step.
+   In TFMM it's also under **Help → Setup Guide** (F1) and the **Setup Guide** button in Settings.
+
+### Upgrading from an older TFMM
+- Copy your old `TFMM.db` and `TFMM.cfg` into the new folder to keep your missions, ratings and notes. The database is upgraded automatically.
+- Point your games' `fm_selector` / `ExternSelector` at the new `TFMM.dll`.
+- In **Settings**, set an **Installed Mission Folder** for each game, then click **Use install folder** in each game.
+- Run **File → Rescan Mission Details** and **File → Re-read Mission Text** once to fill in the new columns and fix accented names.
+
+### What's new
+- **Installed Mission Folders:** choose where each game's missions are unzipped, one folder per mission.
+- **Use install folder:** one click sets the game's `fm_path` (or the Sneaky Upgrade's `InstallPath`) to match. This fixes Thief Gold and System Shock 2 starting the original missions instead of the fan mission.
+- **NewDark and Scripts columns:** see which missions were built with NewDark and which custom scripts they use. The filter searches scripts too.
+- **More reliable game detection:** Thief 1, Thief 2 and System Shock 2 are now detected from the mission files themselves, including NewDark-era missions and custom gamesys files.
+- **Readmes:** accented and non-English text now displays correctly (including old DOS-era readmes); .txt readmes use a fixed-width font.
+- **Automatic fixes before launch:** old Thief missions that started with the original training mission now start correctly, and mods that would override a mission's own files are skipped for that mission.
+- **Smarter Sync:** moved or renamed archives keep their ratings and notes; deleted archives are removed; an offline drive or NAS never deletes anything.
+- **Progress:** Sync, Rescan and Re-read show the elapsed time.
+- **Ratings:** gold stars, saved as soon as you click.
+- **Setup guide** built in (Help → Setup Guide).
+
+### Fixes
+- No crash when an archive is damaged or a mission folder is missing during Sync.
+- **Uninstall** now respects "No", and backs up saves before deleting. Uninstalling a Thief: Deadly Shadows mission you never played no longer fails.
+- Edits (ratings, status, names) are no longer lost when you close the window right after making them.
+- Closing TFMM after **Return to TFMM** no longer relaunches the last mission.
+- Filter box no longer crashes on `'`, `[`, `*` or `%`.
+- Sound conversion can no longer hang TFMM.
+- Fixed a hang on Dark Mod archives.
+
+### Under the hood
+- Targets .NET Framework 4.8.
+- Archives are handled by the maintained Squid-Box.SevenZipSharp, which also refuses to unzip files outside the mission folder.
 
 ![Hit Counter](http://tolsen64.com:8080/hc/index.php?id=GitHub.TFMM-fmsel")
