@@ -101,6 +101,11 @@ Public Module fmsel
             ' Log anything that escapes, instead of the game silently disappearing.
             AddHandler AppDomain.CurrentDomain.UnhandledException, AddressOf CurrentDomain_UnhandledException
             AddHandler System.Windows.Forms.Application.ThreadException, AddressOf Application_ThreadException
+            ' .NET picks the HTTPS (TLS) versions from the program it runs in. The games are native exes, so
+            ' it falls back to SSL3/TLS 1.0, which current sites (thiefmissions.com) refuse. Allow TLS 1.2.
+            If System.Net.ServicePointManager.SecurityProtocol <> System.Net.SecurityProtocolType.SystemDefault Then
+                System.Net.ServicePointManager.SecurityProtocol = System.Net.ServicePointManager.SecurityProtocol Or System.Net.SecurityProtocolType.Tls12
+            End If
             _handlersInstalled = True
         End If
 

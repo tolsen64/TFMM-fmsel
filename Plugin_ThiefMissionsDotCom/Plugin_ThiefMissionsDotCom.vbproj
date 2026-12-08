@@ -130,4 +130,13 @@
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.VisualBasic.targets" />
+  <!-- TFMM loads plugins from the Plugins folder next to TFMM.dll. Copy the plugin there (and into the
+       test harness) so a build is enough to use it. -->
+  <Target Name="CopyPluginToTfmm" AfterTargets="Build">
+    <ItemGroup>
+      <TfmmPluginDirs Include="$(SolutionDir)fmselDotNet\bin\$(Configuration)\Plugins" />
+      <TfmmPluginDirs Include="$(SolutionDir)TFMM_TEST\bin\$(Configuration)\Plugins" Condition="Exists('$(SolutionDir)TFMM_TEST\bin\$(Configuration)')" />
+    </ItemGroup>
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="%(TfmmPluginDirs.Identity)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
