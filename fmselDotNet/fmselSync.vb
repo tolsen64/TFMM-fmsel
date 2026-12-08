@@ -1,4 +1,5 @@
 ﻿Imports System.Data
+Imports System.Diagnostics
 Imports System.IO
 Imports map = BoycoT.TFMM.MissionArchiveParser
 
@@ -6,13 +7,35 @@ Module fmselSync
 
     Public Event SyncInfo(sender As Object, e As EventArgs)
 
+    ' Archives opened by the running Sync / Rescan / Re-read, and how long it has been running.
+    Private _archivesOpened As Integer
+    Private ReadOnly _sw As New Stopwatch
+
+    ''' <summary>Time since the running Sync / Rescan / Re-read started (shown next to the progress bar).</summary>
+    Public ReadOnly Property SyncElapsed As TimeSpan
+        Get
+            Return _sw.Elapsed
+        End Get
+    End Property
+
+    Private Function LogTiming(what As String) As String
+        _sw.Stop()
+        Dim msg As String = $"{what} finished in {_sw.Elapsed:h\:mm\:ss}, {_archivesOpened} archive(s) opened" &
+                            If(_archivesOpened > 0, $", {_sw.Elapsed.TotalSeconds / _archivesOpened:0.00} s each", "")
+        WriteLog(msg)
+        Return msg
+    End Function
+
     Public Async Sub SyncMissionFolders()
         Dim result As New SyncInfoEventArgs With {.IsComplete = True}
+        _archivesOpened = 0
+        _sw.Restart()
         Try
             Await Task.Run(Sub() SyncMissionFoldersCore(result))
         Catch ex As Exception
             WriteLog("SyncMissionFolders failed: " & ex.ToString)
         Finally
+            result.Summary = LogTiming("Sync")
             ' Always tell the UI we're done, even after an error, so it can restore
             ' the Sync button and re-attach the RowChanged (save) handler.
             RaiseEvent SyncInfo(Nothing, result)
@@ -72,7 +95,7 @@ Module fmselSync
                     Continue For
                 End If
 
-                Dim mi As map.MissionInfo = map.ParseMissionArchive(archive.FullName)
+                Dim mi As map.MissionInfo = ParseCounted(archive.FullName)
                 If mi.ArchiveFile Is Nothing Then
                     WriteLog("Sync: could not parse " & archive.FullName & ": " & mi.ErrorMessage)
                 Else
@@ -103,20 +126,24 @@ Module fmselSync
     ''' version). Ver is left alone, since the user may have corrected it; disagreements are logged.
     ''' Raises the same SyncInfo progress/completion events as a sync.
     ''' </summary>
-    Public Async Sub RescanMissionDetails()
+    Public Async Sub RescanMissionDetails(Optional all As Boolean = False)
         Dim result As New SyncInfoEventArgs With {.IsComplete = True}
+        _archivesOpened = 0
+        _sw.Restart()
         Try
-            Await Task.Run(Sub() RescanMissionDetailsCore(result))
+            Await Task.Run(Sub() RescanMissionDetailsCore(result, all))
         Catch ex As Exception
             WriteLog("RescanMissionDetails failed: " & ex.ToString)
         Finally
+            result.Summary = LogTiming("Rescan Mission Details")
+            result.ShowSummary = True
             RaiseEvent SyncInfo(Nothing, result)
         End Try
     End Sub
 
-    Private Sub RescanMissionDetailsCore(result As SyncInfoEventArgs)
-        Dim rows As DataTable = GetMissionsWithoutDetailsFromDb()
-        WriteLog("Rescan: " & rows.Rows.Count & " missions without details")
+    Private Sub RescanMissionDetailsCore(result As SyncInfoEventArgs, all As Boolean)
+        Dim rows As DataTable = GetMissionsWithoutDetailsFromDb(all)
+        WriteLog("Rescan: " & rows.Rows.Count & If(all, " missions (all)", " missions without details"))
         For i As Integer = 0 To rows.Rows.Count - 1
             Dim dr As DataRow = rows.Rows(i)
             Dim rowid As Integer = CInt(dr("rowid"))
@@ -125,7 +152,7 @@ Module fmselSync
             If Not File.Exists(archive) Then Continue For   'offline share or deleted: try again next time
 
             Try
-                Dim d As map.MissionDetails = map.ScanMissionDetails(archive)
+                Dim d As map.MissionDetails = ScanCounted(archive)
                 If d.ErrorMessage IsNot Nothing Then
                     WriteLog("Rescan: could not read " & archive & ": " & d.ErrorMessage)
                     Continue For
@@ -152,11 +179,15 @@ Module fmselSync
     ''' </summary>
     Public Async Sub RereadMissionText()
         Dim result As New SyncInfoEventArgs With {.IsComplete = True}
+        _archivesOpened = 0
+        _sw.Restart()
         Try
             Await Task.Run(Sub() RereadMissionTextCore(result))
         Catch ex As Exception
             WriteLog("RereadMissionText failed: " & ex.ToString)
         Finally
+            result.Summary = LogTiming("Re-read Mission Text")
+            result.ShowSummary = True
             RaiseEvent SyncInfo(Nothing, result)
         End Try
     End Sub
@@ -196,7 +227,7 @@ Module fmselSync
             If Not File.Exists(archive) Then Continue For
 
             Try
-                Dim mi As map.MissionInfo = map.ParseMissionArchive(archive)
+                Dim mi As map.MissionInfo = ParseCounted(archive)
                 If mi.ArchiveFile Is Nothing Then
                     WriteLog("Re-read text: could not read " & archive & ": " & mi.ErrorMessage)
                     Continue For
@@ -238,22 +269,16 @@ Module fmselSync
         End If
 
         Return mi
+    End Function
 
-        'Await Task.Run(Sub()
-        '                   Dim FileHashList As DataTable = GetFileHashListFromDb()
-        '                   Dim HashList As New List(Of String)
+    Private Function ParseCounted(archive As String) As map.MissionInfo
+        Threading.Interlocked.Increment(_archivesOpened)
+        Return map.ParseMissionArchive(archive)
+    End Function
 
-        '                   For Each dr As DataRow In FileHashList.Rows
-        '                       HashList.Add(dr("Hash").ToString.Trim)
-        '                   Next
-        '                   HashList.Sort()
-
-        '                   Dim mi As map.MissionInfo = map.ParseMissionArchive(filename)
-
-        '                   If Not HashList.Contains(mi.MD5) Then
-        '                       InsertNewMissionFile(mi)
-        '                   End If
-        '               End Sub)
+    Private Function ScanCounted(archive As String) As map.MissionDetails
+        Threading.Interlocked.Increment(_archivesOpened)
+        Return map.ScanMissionDetails(archive)
     End Function
 
     <System.Runtime.CompilerServices.Extension>

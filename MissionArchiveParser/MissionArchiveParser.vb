@@ -2,9 +2,7 @@
 Imports System.Text
 Imports System.Text.Encoding
 Imports System.Text.RegularExpressions
-'Imports BoycoT.TFMM.ZipStorer
 Imports System.Security.Cryptography
-Imports SevenZip
 
 Public Module MissionArchiveParser
 
@@ -72,54 +70,58 @@ Public Module MissionArchiveParser
             mi.InstallDirName = New Regex("[^a-z0-9]", RegexOptions.IgnoreCase).Replace(Path.GetFileNameWithoutExtension(mi.ArchiveFile.Name), "")
             If mi.InstallDirName.Length > 30 Then mi.InstallDirName = mi.InstallDirName.Substring(0, 30)
 
-            Using zs As New SevenZipExtractor(FileName)
-                For Each entry As ArchiveFileInfo In zs.ArchiveFileData
+            ' One pass through the archive; see ArchiveIO for why.
+            For Each entry As ArchiveFile In ArchiveIO.GetFiles(FileName)
+                If entry.IsDirectory Then Continue For
 
-                    If entry.LastWriteTime.Date > mi.ReleaseDate.Date AndAlso entry.LastWriteTime.Date < Now.Date Then mi.ReleaseDate = entry.LastWriteTime.Date
-                    Dim fi As New FileInfo(entry.FileName)
-                    If Not fileTypes.Contains(fi.Extension.ToLower) Then fileTypes.Add(fi.Extension.ToLower)
-                    Select Case fi.Name.ToLower
-                        Case "titles.str", "title.str"
-                            titlesStr = GetZipEntryText(zs, entry)
-                        Case "darkmod.txt"
-                            mi.Game = Game.DM
-                            With New StringReader(GetZipEntryText(zs, entry))
-                                Do While .Peek <> -1
-                                    darkmodTxt = .ReadLine & vbNullString
-                                    If darkmodTxt.ToLower.StartsWith("title:") Then
-                                        mi.Title = darkmodTxt.Substring(darkmodTxt.IndexOf(":") + 1).Trim
-                                    ElseIf darkmodTxt.ToLower.StartsWith("author:") Then
-                                        mi.Author = darkmodTxt.Substring(darkmodTxt.IndexOf(":") + 1).Trim
-                                    End If
-                                    If mi.Title <> "" AndAlso mi.Author <> "" Then Exit Do
+                If entry.LastWriteTime.HasValue Then
+                    Dim d As Date = entry.LastWriteTime.Value.Date
+                    If d > mi.ReleaseDate.Date AndAlso d < Now.Date Then mi.ReleaseDate = d
+                End If
+                Dim fName As String = entry.FileName
+                Dim ext As String = entry.Extension
+                If Not fileTypes.Contains(ext) Then fileTypes.Add(ext)
+                Select Case fName.ToLower
+                    Case "titles.str", "title.str"
+                        titlesStr = GetEntryText(entry)
+                    Case "darkmod.txt"
+                        mi.Game = Game.DM
+                        With New StringReader(GetEntryText(entry))
+                            Do While .Peek <> -1
+                                darkmodTxt = .ReadLine & vbNullString
+                                If darkmodTxt.ToLower.StartsWith("title:") Then
+                                    mi.Title = darkmodTxt.Substring(darkmodTxt.IndexOf(":") + 1).Trim
+                                ElseIf darkmodTxt.ToLower.StartsWith("author:") Then
+                                    mi.Author = darkmodTxt.Substring(darkmodTxt.IndexOf(":") + 1).Trim
+                                End If
+                                If mi.Title <> "" AndAlso mi.Author <> "" Then Exit Do
+                            Loop
+                        End With
+                End Select
+
+                If ext <> "" Then
+                    Select Case ext.ToUpper
+                        Case ".MIS"
+                            alMisNums.Add(GetNums(fName)) 'To be used to get title from titles.str if necessary
+                            AddMisFile(entry, misDetails, misScripts)
+                        Case ".IBT", ".CBT"
+                            mi.Game = Game.T3
+                        Case ".RTF", ".HTM", ".HTML", ".TXT"
+                            Dim info As New InfoFile With {.Filename = fName, .FileContent = GetEntryText(entry)}
+                            mi.InfoFiles.Add(info)
+                        Case ".GLML"
+                            Dim glml As String = GetEntryText(entry)
+                            With New Regex("(\[GL|\[/GL).*?\]") 'Matches all [GL..] and [/GL..] tags
+                                Do Until Not .IsMatch(glml)
+                                    glml = .Replace(glml, "")
                                 Loop
                             End With
+                            Dim info As New InfoFile With {.Filename = fName, .FileContent = glml}
+                            mi.InfoFiles.Add(info)
                     End Select
+                End If
 
-                    If fi.Name.Contains(".") Then
-                        Select Case fi.Name.Substring(fi.Name.LastIndexOf(".")).ToUpper
-                            Case ".MIS"
-                                alMisNums.Add(GetNums(fi.Name)) 'To be used to get title from titles.str if necessary
-                                AddMisFile(zs, entry, misDetails, misScripts)
-                            Case ".IBT", ".CBT"
-                                mi.Game = Game.T3
-                            Case ".RTF", ".HTM", ".HTML", ".TXT"
-                                Dim info As New InfoFile With {.Filename = fi.Name, .FileContent = GetZipEntryText(zs, entry)}
-                                mi.InfoFiles.Add(info)
-                            Case ".GLML"
-                                Dim glml As String = GetZipEntryText(zs, entry)
-                                With New Regex("(\[GL|\[/GL).*?\]") 'Matches all [GL..] and [/GL..] tags
-                                    Do Until Not .IsMatch(glml)
-                                        glml = .Replace(glml, "")
-                                    Loop
-                                End With
-                                Dim info As New InfoFile With {.Filename = fi.Name, .FileContent = glml}
-                                mi.InfoFiles.Add(info)
-                        End Select
-                    End If
-
-                Next
-            End Using
+            Next
 
             ' Game from the first readable .mis, unless darkmod.txt / .ibt / .cbt already decided it.
             If mi.Game = Game.Unk Then mi.Game = misDetails.Game
@@ -130,7 +132,6 @@ Public Module MissionArchiveParser
             mi.FileTypes = Join(fileTypes.ToArray, "").Replace(".", " ").Trim
 
             'This will search all the found text files for Author & Title
-            Dim strLine As String = ""
             Dim rxTitleAuthor As New Regex("^\s*?(mission|level|)\s*?(?<param>name|title|author)(s|)\s*?:\s*?(?<value>.*?)\s*?$", RegexOptions.ExplicitCapture + RegexOptions.IgnoreCase + RegexOptions.Multiline)
 
             mi.Title &= vbNullString
@@ -182,13 +183,9 @@ Public Module MissionArchiveParser
         Dim details As New MissionDetails
         Dim scripts As New SortedSet(Of String)(StringComparer.OrdinalIgnoreCase)
         Try
-            Using zs As New SevenZipExtractor(FileName)
-                For Each entry As ArchiveFileInfo In zs.ArchiveFileData
-                    If Not entry.IsDirectory AndAlso entry.FileName.EndsWith(".mis", StringComparison.OrdinalIgnoreCase) Then
-                        AddMisFile(zs, entry, details, scripts)
-                    End If
-                Next
-            End Using
+            For Each entry As ArchiveFile In ArchiveIO.GetFiles(FileName)
+                If Not entry.IsDirectory AndAlso entry.Extension = ".mis" Then AddMisFile(entry, details, scripts)
+            Next
             details.Scripts = String.Join(", ", scripts)
         Catch ex As Exception
             details.ErrorMessage = ex.ToString
@@ -200,11 +197,11 @@ Public Module MissionArchiveParser
     ''' Extracts one .mis and folds what it says into details (game from the first valid file;
     ''' NewDark if any file has it; scripts from all files).
     ''' </summary>
-    Private Sub AddMisFile(zs As SevenZipExtractor, entry As ArchiveFileInfo, details As MissionDetails, scripts As SortedSet(Of String))
+    Private Sub AddMisFile(entry As ArchiveFile, details As MissionDetails, scripts As SortedSet(Of String))
         details.MisCount += 1
-        If entry.Size <= 0 OrElse entry.Size > Integer.MaxValue Then Exit Sub
-        Dim misBuf(CInt(entry.Size) - 1) As Byte
-        zs.ExtractFile(entry.Index, New MemoryStream(misBuf))
+        If entry.Size > Integer.MaxValue Then Exit Sub
+        Dim misBuf As Byte() = entry.ReadAllBytes
+        If misBuf.Length = 0 Then Exit Sub
         Dim a As MisAnalysis = AnalyzeMis(misBuf)
         If Not a.IsValid Then Exit Sub
         If details.Game = Game.Unk Then details.Game = a.Game
@@ -237,8 +234,11 @@ Public Module MissionArchiveParser
     End Function
 
     ''' <summary>
-    ''' Analyses a .mis (Dark Engine "tag file"). Rules checked against 79 labelled .mis files:
-    '''   MAPPARAM chunk -> SS2, else FOG -> T2, else DARKMISS -> T1.
+    ''' Analyses a .mis (Dark Engine "tag file"). See claude/mis-file-format.md.
+    '''   MAPPARAM chunk -> SS2.
+    '''   Thief 1 vs 2 from the gamesys archetypes listed in OBJ_MAP (Mechanist/Turret/Pagan -> T2,
+    '''   else Burrick/Crayman -> T1), else FOG -> T2, else DARKMISS -> T1. FOG alone isn't enough:
+    '''   missions saved with NewDark have FOGZONEVAR instead, in T1 and T2 alike.
     '''   WREXT chunk -> built with NewDark.
     ''' Falls back to the original byte-pattern rules if the table of contents can't be read.
     ''' </summary>
@@ -247,8 +247,11 @@ Public Module MissionArchiveParser
         Dim chunks As Dictionary(Of String, KeyValuePair(Of Integer, Integer)) = ReadTagFileToc(data)
         If chunks IsNot Nothing Then
             result.IsValid = True
+            Dim thief As Game = ThiefGameFromArchetypes(data, chunks)
             If chunks.ContainsKey("MAPPARAM") Then
                 result.Game = Game.SS2
+            ElseIf thief <> Game.Unk Then
+                result.Game = thief
             ElseIf chunks.ContainsKey("FOG") Then
                 result.Game = Game.T2
             ElseIf chunks.ContainsKey("DARKMISS") Then
@@ -276,6 +279,37 @@ Public Module MissionArchiveParser
             End If
         End If
         Return result
+    End Function
+
+    ''' <summary>
+    ''' T1 or T2 from the archetypes (negative ids) in OBJ_MAP, which come from the gamesys: only Thief 1's
+    ''' has burricks and craymen, only Thief 2's has mechanists, turrets and pagans. Thief 2 wins when both
+    ''' appear: many T2 missions ship a custom gamesys that adds T1 creatures (Aurumpendo, Defamation,
+    ''' Rust Belt...), while T1 missions don't add T2's. Unk if OBJ_MAP is missing or has neither.
+    ''' OBJ_MAP entries: int32 id, uint32 length, name (length bytes, NUL-terminated).
+    ''' </summary>
+    Private Function ThiefGameFromArchetypes(data As Byte(), chunks As Dictionary(Of String, KeyValuePair(Of Integer, Integer))) As Game
+        Dim objMap As KeyValuePair(Of Integer, Integer)
+        If Not chunks.TryGetValue("OBJ_MAP", objMap) Then Return Game.Unk
+        Dim t1 As Boolean = False
+        Dim t2 As Boolean = False
+        Dim p As Long = objMap.Key
+        Dim endP As Long = CLng(objMap.Key) + objMap.Value
+        While p + 8 <= endP
+            Dim id As Integer = BitConverter.ToInt32(data, CInt(p))
+            Dim len As Long = BitConverter.ToUInt32(data, CInt(p) + 4)
+            If len > endP - p - 8 Then Exit While
+            If id < 0 Then
+                Select Case ReadCString(data, CInt(p) + 8, CInt(len)).ToLowerInvariant
+                    Case "burrick", "crayman" : t1 = True
+                    Case "mechanist", "turret", "pagan" : t2 = True
+                End Select
+            End If
+            p += 8 + len
+        End While
+        If t2 Then Return Game.T2
+        If t1 Then Return Game.T1
+        Return Game.Unk
     End Function
 
     ''' <summary>
@@ -349,7 +383,6 @@ Public Module MissionArchiveParser
         Try
             If strIn.Contains("Schneesturm") Then Return "" 'this file locks up the RichTextBox.  Only file that does it.
             Dim rtb As New Windows.Forms.RichTextBox With {.Rtf = strIn}
-            'Dim rtb As New RichTextBoxEx With {.Rtf = strIn}
             Return rtb.Text
         Catch ex As Exception
             Return ""
@@ -380,9 +413,9 @@ Public Module MissionArchiveParser
 
     ''' <summary>
     ''' True if 8-bit text looks like it was written in the DOS (OEM) code page rather than the Windows one.
-    ''' In DOS text, common accented letters (ü ö ä é, Ä Ö Ü...) are bytes &H80-&H9F, which in Windows text
-    ''' are punctuation; in Windows text the same letters are &HC0-&HFF. So count such bytes that sit between
-    ''' two ASCII letters, i.e. inside a word. &H92 is skipped: it's the Windows curly apostrophe (don’t).
+    ''' In DOS text, common accented letters (ü ö ä é, Ä Ö Ü...) are bytes 0x80-0x9F, which in Windows text
+    ''' are punctuation; in Windows text the same letters are 0xC0-0xFF. So count such bytes that sit between
+    ''' two ASCII letters, i.e. inside a word. 0x92 is skipped: it's the Windows curly apostrophe (don’t).
     ''' </summary>
     Private Function LooksLikeOemText(bytes As Byte()) As Boolean
         Dim isLetter As Func(Of Byte, Boolean) = Function(b As Byte) (b >= &H41 AndAlso b <= &H5A) OrElse (b >= &H61 AndAlso b <= &H7A)
@@ -401,15 +434,12 @@ Public Module MissionArchiveParser
         Return oem > win
     End Function
 
-    Private Function GetZipEntryText(ByRef zs As SevenZipExtractor, ByRef entry As ArchiveFileInfo) As String
-        Using ms As New MemoryStream
-            zs.ExtractFile(entry.FileName, ms)
-            Try
-                GetZipEntryText = DecodeText(ms.ToArray).Replace(Chr(0), "").Trim
-            Catch ex As Exception
-                GetZipEntryText = ex.Message
-            End Try
-        End Using
+    Private Function GetEntryText(entry As ArchiveFile) As String
+        Try
+            Return DecodeText(entry.ReadAllBytes).Replace(Chr(0), "").Trim
+        Catch ex As Exception
+            Return ex.Message
+        End Try
     End Function
 
     Private Function PatternExists(searchIn As Byte(), searchBytes As Byte(), Optional start As Integer = 0) As Boolean

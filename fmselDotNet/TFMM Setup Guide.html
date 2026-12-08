@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TFMM Setup Guide</title>
+<style>
+  :root { --ink:#1f2328; --muted:#59636e; --line:#d8dee4; --accent:#7a4e12; --bg:#fbfaf7; --code:#f1efe9; --note:#fff7e0; --warn:#fdecea; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:2rem; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  h2 { font-size:1.35rem; margin:40px 0 8px; padding-bottom:6px; border-bottom:2px solid var(--line); color:var(--accent); }
+  h3 { font-size:1.05rem; margin:24px 0 6px; }
+  code, pre { font-family:Consolas, "Cascadia Mono", monospace; font-size:.92em; background:var(--code); border-radius:4px; }
+  code { padding:1px 5px; }
+  pre { padding:10px 14px; overflow-x:auto; border:1px solid var(--line); }
+  ol, ul { padding-left:1.4em; }
+  li { margin:4px 0; }
+  .ui { font-weight:600; }
+  .note, .warn { padding:10px 14px; border-radius:6px; margin:12px 0; border:1px solid var(--line); }
+  .note { background:var(--note); }
+  .warn { background:var(--warn); }
+  table { border-collapse:collapse; width:100%; margin:10px 0; }
+  th, td { text-align:left; vertical-align:top; padding:7px 10px; border:1px solid var(--line); }
+  th { background:#f3f1ec; }
+  nav { background:#fff; border:1px solid var(--line); border-radius:6px; padding:10px 18px; }
+  nav ol { margin:4px 0; }
+  @media print { body { background:#fff; } nav { display:none; } h2 { break-after:avoid; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>TFMM Setup Guide</h1>
+<p class="sub">Thief Fan Mission Manager for Thief 1/Gold, Thief 2 and System Shock 2 (NewDark) and Thief: Deadly Shadows (Sneaky Upgrade)</p>
+
+<nav>
+<strong>Contents</strong>
+<ol>
+  <li><a href="#need">What you need</a></li>
+  <li><a href="#install">Put TFMM in its own folder</a></li>
+  <li><a href="#newdark">Connect Thief 1/Gold, Thief 2 and System Shock 2</a></li>
+  <li><a href="#t3">Connect Thief: Deadly Shadows</a></li>
+  <li><a href="#settings">First start: Settings</a></li>
+  <li><a href="#sync">Load your missions (Sync)</a></li>
+  <li><a href="#play">Play, return, uninstall</a></li>
+  <li><a href="#daily">Everyday use</a></li>
+  <li><a href="#trouble">Troubleshooting</a></li>
+</ol>
+</nav>
+
+<h2 id="need">1. What you need</h2>
+<ul>
+  <li>Windows with the <strong>.NET Framework 4.8</strong> (included with current Windows 10 and 11).</li>
+  <li>The games, patched so they can load a fan mission selector:
+    <ul>
+      <li><strong>Thief 1 / Thief Gold</strong> and <strong>Thief 2</strong> with <strong>NewDark</strong> (the TFix and T2Fix packs include it).</li>
+      <li><strong>System Shock 2</strong> with <strong>NewDark</strong> 2.4 or later (SS2Tool installs it).</li>
+      <li><strong>Thief: Deadly Shadows</strong> with the <strong>Sneaky Upgrade</strong>.</li>
+    </ul>
+  </li>
+  <li>Your fan mission <strong>archives</strong> (.zip, .7z or .rar) in one or more folders. They can be on another drive or a network share; TFMM never changes them.</li>
+  <li>A folder per game where TFMM can <strong>unzip</strong> missions when you play them, for example <code>D:\Thief Active Missions\T1</code>. Unzipped missions take a lot of space, so pick a drive with room.</li>
+</ul>
+
+<h2 id="install">2. Put TFMM in its own folder</h2>
+<ol>
+  <li>Create a folder for TFMM, for example <code>C:\Games\TFMM</code>. Don't use a game folder or <code>Program Files</code>: TFMM writes its settings, database and logs next to itself.</li>
+  <li>If you downloaded TFMM as a zip, right-click the zip, choose <span class="ui">Properties</span> and tick <span class="ui">Unblock</span> before you extract it.</li>
+  <li>Copy <strong>all</strong> of TFMM's files into the folder, including the sub-folders. You should have at least:
+    <table>
+      <tr><th>File or folder</th><th>What it is</th></tr>
+      <tr><td><code>TFMM.dll</code>, <code>TFMM.dll.config</code></td><td>TFMM itself; the games load <code>TFMM.dll</code></td></tr>
+      <tr><td><code>MissionArchiveParser.dll</code>, <code>PluginContracts.dll</code></td><td>Parts of TFMM</td></tr>
+      <tr><td><code>SevenZipSharp.dll</code>, <code>7z.dll</code></td><td>Opens the archives (<code>7z.dll</code> must be the 32-bit one)</td></tr>
+      <tr><td><code>System.Data.SQLite.dll</code>, <code>x86\SQLite.Interop.dll</code></td><td>The mission database</td></tr>
+      <tr><td><code>Microsoft.WindowsAPICodePack*.dll</code></td><td>Folder pickers</td></tr>
+      <tr><td><code>ffmpeg.exe</code></td><td>Converts mp3/ogg sounds that the Dark engine can't play</td></tr>
+      <tr><td><code>Plugins\</code></td><td>Optional plugins (e.g. the thiefmissions.com browser)</td></tr>
+      <tr><td><code>TFMM Setup Guide.html</code></td><td>This guide</td></tr>
+    </table>
+  </li>
+</ol>
+<div class="note"><strong>Your data lives next to <code>TFMM.dll</code>.</strong> TFMM creates <code>TFMM.cfg</code> (settings), <code>TFMM.db</code> (missions, ratings, notes) and <code>Logs\</code> in the same folder. Point <em>all</em> your games at the <em>same</em> <code>TFMM.dll</code>, and if you ever move TFMM, move those files with it. Otherwise TFMM starts with empty settings and an empty mission list.</div>
+
+<h2 id="newdark">3. Connect Thief 1/Gold, Thief 2 and System Shock 2</h2>
+<p>Do this once for each of these games.</p>
+<ol>
+  <li>Close the game.</li>
+  <li>Open the game's <code>cam_mod.ini</code> in Notepad. It's in the folder of the game's exe (<code>thief.exe</code>, <code>Thief2.exe</code> or <code>SS2.exe</code>). Some installs (for example GOG Thief Gold with TFix) have the game in a sub-folder; use the <code>cam_mod.ini</code> next to the exe that actually runs.</li>
+  <li>Tell the game to use TFMM instead of the built-in FMSel. Find the <code>fm_selector</code> line (it may start with <code>;</code>) and make it:
+<pre>fm_selector C:\Games\TFMM\TFMM.dll</pre>
+    using your own TFMM folder. Make sure there is no <code>;</code> in front of it.</li>
+  <li>Make the game start the selector every time. Find
+<pre>; always start the FM Selector (if one is present)
+;fm</pre>
+    and remove the <code>;</code> in front of <code>fm</code>:
+<pre>; always start the FM Selector (if one is present)
+fm</pre></li>
+  <li>Save the file. You don't need to change <code>fm_path</code> yourself; TFMM does it for you in step 5.</li>
+</ol>
+
+<h2 id="t3">4. Connect Thief: Deadly Shadows</h2>
+<ol>
+  <li>Close the game.</li>
+  <li>Find the Sneaky Upgrade's <code>SneakyOptions.ini</code>. It's in an <code>Options</code> folder next to the game's <code>SaveGames</code> folder, so where it is depends on where your saves go, and that is usually <strong>not</strong> the game folder:
+    <ul>
+      <li><strong>Default:</strong> <code>Documents\Thief - Deadly Shadows\Options</code>. (On some installs the game uses the shared <code>C:\ProgramData\Documents\Thief - Deadly Shadows</code> instead.)</li>
+      <li><strong>If you chose your own savegame folder</strong> when installing the Sneaky Upgrade (or set saves to go to the game folder), it's in the <code>Options</code> folder next to that.</li>
+    </ul>
+    The easiest way to open it: the Sneaky Upgrade's Start menu group has a shortcut to these folders (under <span class="ui">Local Folders</span>). Or search for <code>SneakyOptions.ini</code> in File Explorer. You can also use the <span class="ui">SneakyTweaker</span> tool that comes with the Sneaky Upgrade, which edits this file for you.</li>
+  <li>Open it in Notepad. In the <code>[Loader]</code> section, set:
+<pre>[Loader]
+ExternSelector=C:\Games\TFMM\TFMM.dll
+AlwaysShow=true</pre>
+    using your own TFMM folder. <code>AlwaysShow=true</code> makes TFMM open every time you start the game.</li>
+  <li>Save the file and start the game. Without <code>AlwaysShow</code>, use the Sneaky Upgrade's fan mission shortcut or run <code>Thief3.exe -fm</code> to get TFMM.</li>
+</ol>
+<div class="note">The <code>[Loader]</code> section's <code>InstallPath</code> is where missions are unzipped; TFMM sets it in step 5 (it finds <code>SneakyOptions.ini</code> by itself in the usual places, or asks you to browse to it). Don't confuse it with <code>InstallPath</code> under <code>[Mods]</code>, which is the folder for mods. <code>FanMission=</code> in <code>[Loader]</code> is the last mission played; the game fills it in.</div>
+
+<h2 id="settings">5. First start: Settings</h2>
+<p>Start one of the games. TFMM opens instead of the game's own selector. Open <span class="ui">File &rarr; Settings</span>. (The <span class="ui">Setup Guide</span> button there opens this page.)</p>
+
+<h3>a. Fan Mission Archive Folders</h3>
+<p>Click <span class="ui">Add Directories</span> (or drag folders into the list) and add every folder that holds mission archives, for all games. TFMM works out which game each mission is for.</p>
+
+<h3>b. Installed Mission Folders</h3>
+<p>For each game, pick the folder where TFMM should unzip missions, for example <code>D:\Thief Active Missions\T1</code>, <code>...\T2</code>, <code>...\SS2</code>, <code>...\T3</code>. Each mission gets its own sub-folder in there the first time you play it. Use a separate folder per game.</p>
+
+<h3>c. fm_path / InstallPath: click "Use install folder"</h3>
+<p>The game has to look for missions in the same folder TFMM unzips them to. If the <span class="ui">fm_path</span> box (<span class="ui">InstallPath</span> for Thief: Deadly Shadows) is highlighted, click <span class="ui">Use install folder</span> and confirm. TFMM then:</p>
+<ul>
+  <li>for Thief 1/Gold, Thief 2 and System Shock 2: sets <code>fm_path</code> in the game's <code>cam_mod.ini</code> (the first time, it keeps a backup as <code>cam_mod.ini.tfmm.bak</code>);</li>
+  <li>for Thief: Deadly Shadows: sets <code>InstallPath</code> in the <code>[Loader]</code> section of <code>SneakyOptions.ini</code> (backup <code>SneakyOptions.ini.tfmm.bak</code>). If TFMM can't find that file, it asks you to browse to it.</li>
+</ul>
+<p>Settings shows the game you started TFMM from, so <strong>do this once in each game</strong>.</p>
+<div class="warn">Skipping this is the most common reason a game starts its <strong>original missions</strong> instead of the fan mission: Thief Gold and System Shock 2 only look for missions in their own <code>fm_path</code>.</div>
+
+<h3>d. Game EXE's</h3>
+<p>Optional. Fill these in (browse with <span class="ui">...</span> or drag an exe onto a box) to use the <span class="ui">Switch Game</span> menu, which closes the current game and starts another one.</p>
+
+<h3>e. Defaults</h3>
+<p><span class="ui">Return to TFMM</span>, <span class="ui">Max Cash</span> and <span class="ui">Open Mission Notes on Game Launch</span> set the starting state of the matching checkboxes in the main window.</p>
+<p>Click <span class="ui">OK</span> to save.</p>
+
+<h2 id="sync">6. Load your missions (Sync)</h2>
+<ol>
+  <li>Click <span class="ui">Sync FM Files</span> at the bottom of the main window.</li>
+  <li>TFMM opens every archive once and reads the mission name, author, game, release date, readmes and more. The progress text shows how many it has done and the time so far. The first Sync of a large library takes several minutes, longer over a network.</li>
+  <li>Sync again whenever you add, remove, move or rename archives. Moved or renamed archives keep their ratings, status and notes.</li>
+</ol>
+<p>Use <span class="ui">View &rarr; All Missions</span> or <span class="ui">View &rarr; Only &hellip; Missions</span> to show every game's missions or just the current game's.</p>
+
+<h2 id="play">7. Play, return, uninstall</h2>
+<ul>
+  <li><strong>Play Fan Mission:</strong> select a mission and click <span class="ui">Play Fan Mission</span>. The first time, TFMM unzips it into the game's installed mission folder, then the game starts it.</li>
+  <li><strong>Return to TFMM:</strong> when ticked, TFMM opens again when you quit the mission, so you can pick another one.</li>
+  <li><strong>Max Cash</strong> (Thief 1/2): gives you the most loadout money the mission allows.</li>
+  <li><strong>Play Original Missions:</strong> starts the game's own campaign. The arrow next to it lets you start at a particular mission.</li>
+  <li><strong>Uninstall Fan Mission:</strong> deletes the unzipped copy to free space. Your saves are first backed up to a <code>.saves</code> file next to the archive, and are put back automatically if you play the mission again.</li>
+</ul>
+<p>Before each launch TFMM also fixes two common problems by itself: old Thief missions that would otherwise start with the original training mission, and mods in <code>uber_mod_path</code> that would replace the mission's own files.</p>
+
+<h2 id="daily">8. Everyday use</h2>
+<ul>
+  <li><strong>Rating:</strong> click a star. Click the far left edge of the first star to clear it.</li>
+  <li><strong>Completed:</strong> track progress and the difficulty you finished on.</li>
+  <li><strong>Edit a name, author or date:</strong> click the cell and type.</li>
+  <li><strong>Ver</strong> (game) wrong? Double-click it to change it.</li>
+  <li><strong>Copy details</strong> from one mission to another by dragging one row onto the other.</li>
+  <li><strong>Filter:</strong> type in the Filter box to search names, authors, file names and scripts.</li>
+  <li><strong>Readmes and notes:</strong> each mission's readmes appear in tabs next to <span class="ui">Fan Missions</span>; keep your own notes in <span class="ui">User Notes</span>.</li>
+  <li><strong>NewDark / Scripts columns:</strong> whether the mission was built with NewDark and which custom scripts it uses.</li>
+  <li><strong>Double-click</strong> the file or folder columns to open the archive or its folder.</li>
+  <li><strong>Exit</strong> (or closing the window) quits without starting a mission.</li>
+</ul>
+<p>Libraries synced with an older version of TFMM can be brought up to date with <span class="ui">File &rarr; Rescan Mission Details</span> (NewDark/Scripts columns) and <span class="ui">File &rarr; Re-read Mission Text</span> (accented letters that show as <code>?</code>).</p>
+
+<h2 id="trouble">9. Troubleshooting</h2>
+<table>
+  <tr><th>Problem</th><th>What to do</th></tr>
+  <tr><td>The game starts its original missions instead of the fan mission.</td><td>In that game, open <span class="ui">File &rarr; Settings</span> and click <span class="ui">Use install folder</span> (step 5c).</td></tr>
+  <tr><td>Settings and the mission list are suddenly empty.</td><td>The game is loading a different <code>TFMM.dll</code> than before. Point it back at your usual TFMM folder, or copy <code>TFMM.cfg</code> and <code>TFMM.db</code> from the old folder into the new one (with the games closed).</td></tr>
+  <tr><td>TFMM doesn't appear; the game starts normally or shows its own FMSel.</td><td>Check the <code>fm_selector</code> and <code>fm</code> lines (step 3) or <code>ExternSelector</code> (step 4): no <code>;</code> in front, and the full path to <code>TFMM.dll</code>. Make sure all of TFMM's files were copied, including <code>x86\</code>, and that .NET Framework 4.8 is installed.</td></tr>
+  <tr><td>A mission won't install or play.</td><td>Look at today's log in TFMM's <code>Logs</code> folder; it records every step and error.</td></tr>
+  <tr><td>Archives can't be opened.</td><td>The games are 32-bit, so <code>7z.dll</code> next to <code>TFMM.dll</code> must be the 32-bit (x86) version from 7-Zip.</td></tr>
+</table>
+
+</main>
+</body>
+</html>

@@ -6,7 +6,7 @@ Imports System.IO
 Imports System.Text.RegularExpressions
 Imports System.Windows.Forms
 Imports PluginContracts
-Imports SevenZip
+Imports ArchiveIO = BoycoT.TFMM.ArchiveIO
 Imports System.Linq
 
 Public Class frmMain
@@ -25,9 +25,6 @@ Public Class frmMain
     Private Const UserCfg As String = "USER.CFG"
 
     Private Sub frmMain_Load(sender As Object, e As EventArgs) Handles Me.Load
-#If DEBUG Then
-        'CultureInfo.CurrentCulture = New CultureInfo("el-GR")
-#End If
         If Not Directory.Exists(logDir) Then Directory.CreateDirectory(logDir)
         log("frmMain_Load")
         Application.EnableVisualStyles()
@@ -99,6 +96,10 @@ Public Class frmMain
         mnuRereadText = New ToolStripMenuItem("Re-read Mission Text") With {
             .ToolTipText = "Fix names, authors and readmes where accented letters show as '?' (read by an older version of TFMM)."}
         FileToolStripMenuItem.DropDownItems.Insert(FileToolStripMenuItem.DropDownItems.IndexOf(ToolStripMenuItem1), mnuRereadText)
+
+        Dim mnuSetupGuide As New ToolStripMenuItem("Setup Guide") With {.ShortcutKeys = Keys.F1}
+        AddHandler mnuSetupGuide.Click, Sub(sndr As Object, ee As EventArgs) OpenSetupGuide()
+        HelpToolStripMenuItem.DropDownItems.Insert(0, mnuSetupGuide)
 
         SetMenuItemVisibility()
 
@@ -261,9 +262,27 @@ Public Class frmMain
         txtFilter.Focus()
     End Sub
 
+    ''' <summary>
+    ''' Saves a pending grid edit. Editing a cell only changes the row's DataRowView; the change reaches the
+    ''' DataRow (and dtMissions_RowChanged saves it) when the row is left or the edit is ended here, so
+    ''' an edit on the current row was lost if the window was closed straight after it.
+    ''' </summary>
+    Private Sub CommitGridEdits()
+        Try
+            gridFMs.EndEdit()
+            If gridFMs.DataSource IsNot Nothing Then BindingContext(gridFMs.DataSource).EndCurrentEdit()
+        Catch ex As Exception
+            log("CommitGridEdits: " & ex.ToString)
+        End Try
+    End Sub
+
+    Private Sub frmMain_FormClosing(sender As Object, e As FormClosingEventArgs) Handles Me.FormClosing
+        CommitGridEdits()
+    End Sub
+
     Private Sub mnuExitGame_Click(sender As Object, e As EventArgs) Handles mnuExitGame.Click
         log("mnuExitGame_Click")
-        gridFMs.EndEdit()
+        CommitGridEdits()
         Close()
     End Sub
 
@@ -290,7 +309,7 @@ Public Class frmMain
         Dim name As String = If(TypeOf sender Is ToolStripSplitButton, CType(sender, ToolStripSplitButton).Name, CType(sender, ToolStripMenuItem).Name)
         log("btnPlay_ButtonClick (" & name & ")")
         If _installing Then Exit Sub
-        gridFMs.EndEdit()
+        CommitGridEdits()
         If gridFMs.SelectedCells.Count = 0 Then Exit Sub
 
         ' Read everything from the UI here, on the UI thread.
@@ -472,13 +491,7 @@ Public Class frmMain
                                    btnSync.Visible = False
                                End Sub)
 
-        Using sze As New SevenZipExtractor(sourceZip)
-            AddHandler sze.FileExtractionStarted, AddressOf sze_FileExtractionStarted
-            AddHandler sze.FileExtractionFinished, AddressOf sze_FileExtractionFinished
-            sze.ExtractArchive(destFldr)
-            RemoveHandler sze.FileExtractionStarted, AddressOf sze_FileExtractionStarted
-            RemoveHandler sze.FileExtractionFinished, AddressOf sze_FileExtractionFinished
-        End Using
+        ArchiveIO.ExtractToDirectory(sourceZip, destFldr, AddressOf FileExtracted)
 
         'If this is a "dromed only" mission (contains only .mis files), then we set it up to play normally in Thief.
         If GameVersion = "T1" Or GameVersion = "T2" Then
@@ -507,13 +520,7 @@ Public Class frmMain
             End If
         End If
 
-        With New FileInfo(sourceZip)
-            If File.Exists(Path.ChangeExtension(.FullName, ".saves")) Then
-                Using sze As New SevenZipExtractor(Path.ChangeExtension(.FullName, ".saves"))
-                    sze.ExtractArchive(Path.Combine(destFldr, If(GameVersion = "T3", "SaveGames", "")))
-                End Using
-            End If
-        End With
+        RestoreSaves(Path.ChangeExtension(sourceZip, ".saves"), destFldr)
 
         ToolStrip1.BeginInvoke(Sub()
                                    lblSyncProg.Visible = False
@@ -522,34 +529,52 @@ Public Class frmMain
                                End Sub)
     End Sub
 
+    ''' <summary>
+    ''' Restores the saves backed up by ZipSaves. Backups made since 2026-12-07 store paths relative to
+    ''' the mission folder, so they go straight back into it. Older backups stored paths relative to the
+    ''' folder the saves had in common, and T3's went into SaveGames, so those keep the old behaviour.
+    ''' </summary>
+    Private Sub RestoreSaves(savesArchive As String, destFldr As String)
+        If Not File.Exists(savesArchive) Then Exit Sub
+        Dim dest As String = destFldr
+        If GameVersion = "T3" AndAlso Not ArchiveIO.ListFiles(savesArchive).All(Function(f) f.StartsWith("SaveGames", StringComparison.OrdinalIgnoreCase)) Then
+            dest = Path.Combine(destFldr, "SaveGames")
+        End If
+        log("RestoreSaves: " & savesArchive & " -> " & dest)
+        ArchiveIO.ExtractToDirectory(savesArchive, dest)
+    End Sub
+
+    ''' <summary>
+    ''' Backs up the mission's saves to a .saves (7z) file next to its archive, with paths relative to
+    ''' the mission folder.
+    ''' </summary>
     Private Sub ZipSaves()
         log("ZipSaves")
+        Dim fmFolder As String = Path.Combine(InstallRoot, GetGridValue(cols.InstallFolder))
         Dim lst As New List(Of String)
         If GameVersion = "SS2" Then
-            For Each di As DirectoryInfo In New DirectoryInfo(Path.Combine(InstallRoot, GetGridValue(cols.InstallFolder))).GetDirectories("save_*")
+            For Each di As DirectoryInfo In New DirectoryInfo(fmFolder).GetDirectories("save_*")
                 For Each fi As FileInfo In di.GetFiles()
                     lst.Add(fi.FullName)
                 Next
             Next
         ElseIf GameVersion = "T3" Then
-            For Each fi As FileInfo In New DirectoryInfo(Path.Combine(InstallRoot, GetGridValue(cols.InstallFolder), "SaveGames")).GetFiles("*.*", SearchOption.AllDirectories)
-                lst.Add(fi.FullName)
-            Next
+            Dim saveGames As String = Path.Combine(fmFolder, "SaveGames")
+            If Directory.Exists(saveGames) Then        'never played: nothing to back up
+                For Each fi As FileInfo In New DirectoryInfo(saveGames).GetFiles("*.*", SearchOption.AllDirectories)
+                    lst.Add(fi.FullName)
+                Next
+            End If
         Else
-            For Each fi As FileInfo In New DirectoryInfo(Path.Combine(InstallRoot, GetGridValue(cols.InstallFolder))).GetFiles("*.sav", SearchOption.AllDirectories)
+            For Each fi As FileInfo In New DirectoryInfo(fmFolder).GetFiles("*.sav", SearchOption.AllDirectories)
                 lst.Add(fi.FullName)
             Next
         End If
-        Dim savfi As New FileInfo(GetGridValue(cols.FileName))
-        Dim tmp As String = ""
-        For Each s As String In lst
-            tmp &= s & vbCrLf
-        Next
         If lst.Count > 0 Then
-            With New SevenZipCompressor(Path.Combine(AppPath, "tmp.zip"))
-                .ArchiveFormat = OutArchiveFormat.SevenZip
-                .CompressFiles(Path.Combine(GetGridValue(cols.Directory), Path.ChangeExtension(savfi.Name, ".saves")), lst.ToArray)
-            End With
+            Dim savfi As New FileInfo(GetGridValue(cols.FileName))
+            Dim savesArchive As String = Path.Combine(GetGridValue(cols.Directory), Path.ChangeExtension(savfi.Name, ".saves"))
+            log("ZipSaves: " & lst.Count & " file(s) -> " & savesArchive)
+            ArchiveIO.CreateSevenZip(savesArchive, fmFolder, lst)
         End If
     End Sub
 
@@ -594,7 +619,7 @@ Public Class frmMain
     Private Sub btnPlayOriginalMissions_Click(sender As Object, e As EventArgs) Handles btnPlayOriginalMissions.Click, mnuPlayOriginalMissions.Click, cmnuPlayOriginalMissions.Click
         Dim name As String = If(TypeOf sender Is ToolStripSplitButton, CType(sender, ToolStripSplitButton).Name, CType(sender, ToolStripMenuItem).Name)
         log("btnPlayOriginalMissions_Click (" & name & ")")
-        gridFMs.EndEdit()
+        CommitGridEdits()
         ApplyMaxCash(Path.Combine(GamePath, UserCfg))
         FMSelReturnValue = eFMSelReturn.kSelFMRet_Cancel
         Close()
@@ -604,7 +629,7 @@ Public Class frmMain
         Dim name As String = If(TypeOf sender Is ToolStripSplitButton, CType(sender, ToolStripSplitButton).Name, CType(sender, ToolStripMenuItem).Name)
         log("btnPlayOriginalMissions_DropDownItemClick (" & name & ") : " & e.ClickedItem.Text)
         Dim MissionIndex As Integer = e.ClickedItem.Text.Substring(0, 2).Trim
-        gridFMs.EndEdit()
+        CommitGridEdits()
         ApplyMaxCash(Path.Combine(GamePath, UserCfg))
         Dim UserCfgPath As String = Path.Combine(GamePath, UserCfg)
         Dim UserCfgData As String = If(File.Exists(UserCfgPath), File.ReadAllText(UserCfgPath), "")
@@ -613,24 +638,6 @@ Public Class frmMain
         FMSelReturnValue = eFMSelReturn.kSelFMRet_Cancel
         Close()
     End Sub
-
-    'Private Sub grid_DragEnter(sender As Object, e As DragEventArgs)
-    '    If e.Data.GetDataPresent(DataFormats.FileDrop) Then
-    '        e.Effect = DragDropEffects.All
-    '    End If
-    'End Sub
-
-    'Private Sub grid_DragDrop(sender As Object, e As DragEventArgs)
-    '    If e.Data.GetDataPresent(DataFormats.FileDrop) Then
-    '        Dim MyFiles() As String
-    '        ' Assign the files to an array.
-    '        MyFiles = e.Data.GetData(DataFormats.FileDrop)
-    '        ' Display the file Name
-    '        'TextBoxDrop.Text = MyFiles(0)
-    '        ' Display the file contents
-    '        MsgBox(MyFiles(0))
-    '    End If
-    'End Sub
 
     Private Sub SyncInfoEventHandler(sender As Object, e As SyncInfoEventArgs)
         If IsDisposed OrElse Not IsHandleCreated Then Exit Sub
@@ -671,6 +678,7 @@ Public Class frmMain
                             ' Remove first so the save handler can never end up attached twice.
                             RemoveHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
                             AddHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
+                            If e.ShowSummary AndAlso e.Summary <> "" Then MsgBox(e.Summary & ".", MsgBoxStyle.Information)
                         End Sub)
         Else
             BeginInvoke(Sub()
@@ -679,7 +687,7 @@ Public Class frmMain
                             pbSyncProg.Maximum = Math.Max(e.FileCount, 1)
                             pbSyncProg.Value = Math.Min(e.Index + 1, pbSyncProg.Maximum)
                             lblSyncProg.Visible = True
-                            lblSyncProg.Text = "(" & (e.Index + 1) & " of " & e.FileCount & ") " & e.Filename
+                            lblSyncProg.Text = "(" & (e.Index + 1) & " of " & e.FileCount & ", " & SyncElapsed.ToString("h\:mm\:ss") & ") " & e.Filename
                             AddDataRow(e.mi)    'no-op when e.mi is empty
                         End Sub)
         End If
@@ -687,7 +695,6 @@ Public Class frmMain
 
     Private Sub AddDataRow(mi As BoycoT.TFMM.MissionInfo)
         If mi.ArchiveFile Is Nothing Then
-            'Debug.WriteLine("mi.ArchiveFile Is Nothing")
             Exit Sub
         End If
         Debug.WriteLine(mi.ArchiveFile.Name)
@@ -847,17 +854,23 @@ Public Class frmMain
     Private Sub mnuRescanDetails_Click(sender As Object, e As EventArgs) Handles mnuRescanDetails.Click
         log("mnuRescanDetails_Click")
         Dim pending As Integer = dtMissions.Select("NewDark IS NULL").Length
+        Dim all As Boolean = False
         If pending = 0 Then
-            MsgBox("All missions already have NewDark/Scripts details.", MsgBoxStyle.Information)
+            ' Everything is filled in; offer a full rescan (e.g. after the .mis reading rules improved).
+            If MsgBox("All missions already have NewDark/Scripts details." & vbCrLf & vbCrLf &
+                      "Read the .mis files of all " & dtMissions.Rows.Count.ToString("N0", CultureInfo.CurrentCulture) &
+                      " missions again? This opens every archive, so it can take a while on a large library.",
+                      MsgBoxStyle.Question Or MsgBoxStyle.YesNo) <> MsgBoxResult.Yes Then Exit Sub
+            all = True
+        ElseIf MsgBox(pending.ToString("N0", CultureInfo.CurrentCulture) & " missions need their .mis files read. This opens each archive once, so it can take a while on a large library. Start now?",
+                  MsgBoxStyle.Question Or MsgBoxStyle.YesNo) <> MsgBoxResult.Yes Then
             Exit Sub
         End If
-        If MsgBox(pending.ToString("N0", CultureInfo.CurrentCulture) & " missions need their .mis files read. This opens each archive once, so it can take a while on a large library. Start now?",
-                  MsgBoxStyle.Question Or MsgBoxStyle.YesNo) <> MsgBoxResult.Yes Then Exit Sub
         RemoveHandler dtMissions.RowChanged, AddressOf dtMissions_RowChanged
         btnSync.Visible = False
         mnuRescanDetails.Enabled = False
         mnuRereadText.Enabled = False
-        RescanMissionDetails()
+        RescanMissionDetails(all)
     End Sub
 
     Private Sub mnuMissions_Click(sender As Object, e As EventArgs) Handles mnuAllMissions.Click, mnuOnlyGameMissions.Click
@@ -952,35 +965,19 @@ Public Class frmMain
         cbOpenMissionNotes.Checked = mnuOpenMissionNotes.Checked
     End Sub
 
-#Region "SevenZip Event Handlers"
+#Region "Archive Event Handlers"
 
-    'Private Sub sze_Extracting(sender As Object, e As SevenZip.ProgressEventArgs) 'Handles sze.Extracting
-    '    'This returns percentages of large files extracted. Not needed here.
-    'End Sub
-
-    'Private Sub szs_ExtractionFinished(sender As Object, e As EventArgs) 'Handles sze.ExtractionFinished
-    '    'This is called when all files have been extracted. Not needed here.
-    'End Sub
-
-    'Private Sub sze_FileExists(sender As Object, e As FileOverwriteEventArgs) 'Handles sze.FileExists
-    'End Sub
-
-    Private Sub sze_FileExtractionFinished(sender As Object, e As FileInfoEventArgs) 'Handles sze.FileExtractionFinished
+    ''' <summary>Called by ArchiveIO.ExtractToDirectory after each file of a mission is unzipped.</summary>
+    Private Sub FileExtracted(relativePath As String, percentDone As Integer)
         If GameVersion <> "T3" Then    'no decoding necessary for TDS
-            Dim fi As New FileInfo(Path.Combine(UnzipDestFolder, e.FileInfo.FileName))
+            Dim fi As New FileInfo(Path.Combine(UnzipDestFolder, relativePath))
             Select Case fi.Extension.ToLower
                 Case ".mp3", ".ogg" : If Not ConvertToWav(fi) Then log("ffmpeg could not convert " & fi.FullName)
             End Select
         End If
         ToolStrip1.BeginInvoke(Sub()
-                                   pbSyncProg.Value = Math.Max(0, Math.Min(100, CInt(e.PercentDone)))
-                               End Sub)
-    End Sub
-
-    Private Sub sze_FileExtractionStarted(sender As Object, e As FileInfoEventArgs) 'Handles sze.FileExtractionStarted
-        ToolStrip1.BeginInvoke(Sub()
-                                   pbSyncProg.Value = Math.Max(0, Math.Min(100, CInt(e.PercentDone)))
-                                   lblSyncProg.Text = e.FileInfo.FileName
+                                   pbSyncProg.Value = Math.Max(0, Math.Min(100, percentDone))
+                                   lblSyncProg.Text = relativePath
                                End Sub)
     End Sub
 

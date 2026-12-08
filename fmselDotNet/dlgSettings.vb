@@ -58,20 +58,18 @@ Public Class dlgSettings
         btnMatchFmPath.Location = New System.Drawing.Point(txtFmPath.Left + _fmPathBoxWidth - btnMatchFmPath.Width, txtFmPath.Top - 1)
         GroupBox1.Controls.Add(btnMatchFmPath)
         UpdateFmPathWarning()
+        ' Bottom left, on the OK/Cancel row (below the default checkboxes).
+        Dim btnSetupGuide As New Button With {.Text = "Setup Guide", .AutoSize = True,
+                                              .Anchor = AnchorStyles.Bottom Or AnchorStyles.Left}
+        btnSetupGuide.Location = New System.Drawing.Point(12, TableLayoutPanel1.Top + 3)
+        AddHandler btnSetupGuide.Click, Sub(sndr As Object, ee As EventArgs) OpenSetupGuide()
+        Controls.Add(btnSetupGuide)
+        ToolTip1.SetToolTip(btnSetupGuide, "Step-by-step instructions for connecting the games to TFMM.")
         tmpLstFMDirs = New List(Of String)(fmselCfg.lstFMDirs)    'a copy, so Cancel discards changes
         lstFMDirs.DataSource = tmpLstFMDirs
         chkOpenMissionNotesDefault.Checked = OpenMissionNotesDefault
         chkReturnToTFMMDefault.Checked = ReturnToTFMMDefault
         chkMaxCashDefault.Checked = MaxCashDefault
-    End Sub
-
-    Private Sub btn_fm_path_Click(sender As Object, e As EventArgs)
-        Dim param As String = DirectCast(sender, Button).Name.Substring(3)
-        Dim txtBox As TextBox = CType(Controls.Find("txt" & param, True)(0), TextBox)
-        Dim ChosenFolders As IEnumerable(Of String) = Nothing
-        If GetFolderChoice(ChosenFolders, "Select folder for: " & param, False, If(txtBox.Text <> "", txtBox.Text, Nothing)) Then
-            txtBox.Text = ChosenFolders(0)
-        End If
     End Sub
 
     Private Sub btnAddDir_Click(sender As Object, e As EventArgs) Handles btnAddDir.Click
