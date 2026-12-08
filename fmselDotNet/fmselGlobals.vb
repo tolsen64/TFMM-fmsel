@@ -153,4 +153,22 @@ Module tfmsGlobals
     Function tfmm(Filename As String) As String
         Return Filename & ".tfmm"
     End Function
+    ''' <summary>File name of the setup guide shipped next to TFMM.dll.</summary>
+    Public Const SetupGuideFile As String = "TFMM Setup Guide.html"
+
+    ''' <summary>Opens the setup guide in the default browser (Help > Setup Guide, Settings > Setup Guide).</summary>
+    Public Sub OpenSetupGuide()
+        Dim guide As String = Path.Combine(AppPath, SetupGuideFile)
+        WriteLog("OpenSetupGuide: " & guide)
+        If Not File.Exists(guide) Then
+            MsgBox("The setup guide wasn't found:" & vbCrLf & guide, MsgBoxStyle.Exclamation)
+            Exit Sub
+        End If
+        Try
+            Process.Start(New ProcessStartInfo(guide) With {.UseShellExecute = True})
+        Catch ex As Exception
+            WriteLog("OpenSetupGuide failed: " & ex.ToString)
+            MsgBox("Could not open the setup guide:" & vbCrLf & ex.Message, MsgBoxStyle.Exclamation)
+        End Try
+    End Sub
 End Module

@@ -44,7 +44,6 @@ Public Class UserControl
         dt = New DataTable
         dv = dt.DefaultView
         dt.Columns.Add("id", GetType(String))
-        'dt.PrimaryKey = New DataColumn() {dt.Columns("id")}
 
         Dim lines As String() = s.Split(New Char() {vbLf}, StringSplitOptions.RemoveEmptyEntries)
         Dim id As String = ""
@@ -106,7 +105,6 @@ Public Class UserControl
             RowFilter = String.Join(" OR ", lst2.ToArray)
         End If
         If chkHideExistingMissions.Checked Then
-            'Dim s1 As String = String.Join(",", ExistingMissions).Replace("'", "''").Replace(",", "','")
             Dim s1 As String = String.Join(",", ExistingMissions.Select(Function(s) $"'{s.Replace("'", "''")}'"))
             If RowFilter.Length > 0 Then
                 RowFilter = $"({RowFilter}) AND ([FName] NOT IN ({s1}))"

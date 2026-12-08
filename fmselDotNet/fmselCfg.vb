@@ -177,7 +177,7 @@ Module fmselCfg
 
     ''' <summary>
     ''' Thief 3 (Sneaky Upgrade): finds SneakyOptions.ini. Sneaky Upgrade can relocate it (e.g. to
-    ''' <saves folder>\Options), so this looks in: the remembered SneakyOptionsPath, next to the game and
+    ''' [saves folder]\Options), so this looks in: the remembered SneakyOptionsPath, next to the game and
     ''' one folder up, Saves\Options under/next to the FM install folder the game reports, Documents\
     ''' Thief - Deadly Shadows, and Sneaky Upgrade's ProgramData/AppData folders. If several exist,
     ''' prefers the one whose [Loader] ExternSelector is this TFMM.dll. Returns "" if none is found.

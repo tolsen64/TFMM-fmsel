@@ -4,7 +4,6 @@ Imports System.ComponentModel
     Public Module uncPath
 
         Const UNIVERSAL_NAME_INFO_LEVEL = 1
-        Const REMOTE_NAME_INFO_LEVEL = 2
         Const ERROR_MORE_DATA = 234
         Const NOERROR = 0
 

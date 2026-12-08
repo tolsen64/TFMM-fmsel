@@ -80,7 +80,7 @@ Partial Class dlgSettings
         Me.TableLayoutPanel1.ColumnStyles.Add(New System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50.0!))
         Me.TableLayoutPanel1.Controls.Add(Me.OK_Button, 0, 0)
         Me.TableLayoutPanel1.Controls.Add(Me.Cancel_Button, 1, 0)
-        Me.TableLayoutPanel1.Location = New System.Drawing.Point(277, 502)
+        Me.TableLayoutPanel1.Location = New System.Drawing.Point(277, 532)
         Me.TableLayoutPanel1.Name = "TableLayoutPanel1"
         Me.TableLayoutPanel1.RowCount = 1
         Me.TableLayoutPanel1.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 50.0!))
@@ -117,7 +117,7 @@ Partial Class dlgSettings
         Me.grpSettings.Size = New System.Drawing.Size(411, 125)
         Me.grpSettings.TabIndex = 11
         Me.grpSettings.TabStop = False
-        Me.grpSettings.Text = "Fan Mission Archive Directories (Use Add button or drag directory into list box)"
+        Me.grpSettings.Text = "Fan Mission Archive Folders (Add, or drag folders into the list)"
         '
         'lstFMDirs
         '
@@ -491,7 +491,7 @@ Partial Class dlgSettings
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 13.0!)
         Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
         Me.CancelButton = Me.Cancel_Button
-        Me.ClientSize = New System.Drawing.Size(435, 543)
+        Me.ClientSize = New System.Drawing.Size(435, 573)
         Me.Controls.Add(Me.chkOpenMissionNotesDefault)
         Me.Controls.Add(Me.chkMaxCashDefault)
         Me.Controls.Add(Me.grpInstallDirs)

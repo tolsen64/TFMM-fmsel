@@ -16,4 +16,8 @@ Public Class SyncInfoEventArgs
     Public Details As New Dictionary(Of Integer, map.MissionDetails)
     ''' <summary>Completion event only: names/authors fixed by "Re-read Mission Text" (rowid -> {name, author}; Nothing = unchanged).</summary>
     Public TextUpdates As New Dictionary(Of Integer, String())
+    ''' <summary>Completion event only: how long it took and how many archives were opened.</summary>
+    Public Summary As String = ""
+    ''' <summary>Completion event only: show Summary to the user (Rescan / Re-read, not the routine Sync).</summary>
+    Public ShowSummary As Boolean
 End Class

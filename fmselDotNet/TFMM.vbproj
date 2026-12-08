@@ -167,22 +167,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
-    <None Include="Resources\star0.png" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="Resources\star1.png" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="Resources\star2.png" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="Resources\star3.png" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="Resources\star4.png" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="Resources\star5.png" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Resources\starhot0.png" />
@@ -233,8 +217,12 @@
     <None Include="ffmpeg.exe">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <Content Include="TFMM Setup Guide.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
   <ItemGroup>
+    <!-- 32-bit 7z.dll: SevenZipSharp loads it from its own folder, and the games are 32-bit. -->
     <None Include="7z.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
@@ -247,10 +235,6 @@
     </Reference>
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
-    <Reference Include="SevenZipSharp, Version=0.64.3890.29348, Culture=neutral, PublicKeyToken=20de82c62b055c88, processorArchitecture=MSIL">
-      <SpecificVersion>False</SpecificVersion>
-      <HintPath>..\packages\SevenZipSharp.0.64\lib\SevenZipSharp.dll</HintPath>
-    </Reference>
     <Reference Include="System" />
     <Reference Include="System.Data" />
     <Reference Include="System.Data.DataSetExtensions" />
@@ -282,6 +266,9 @@
       <Visible>false</Visible>
       <Wz>1</Wz>
     </PackageReference>
+    <PackageReference Include="Squid-Box.SevenZipSharp">
+      <Version>1.6.3.25</Version>
+    </PackageReference>
     <PackageReference Include="System.Data.SQLite.Core">
       <Version>1.0.112.2</Version>
     </PackageReference>
@@ -310,4 +297,9 @@
   <Target Name="AfterBuild">
   </Target>
   -->
+  <!-- TFMM only runs inside the 32-bit games (TFMM.dll is x86), so System.Data.SQLite always loads
+       x86\SQLite.Interop.dll. The SQLite package copies the x64 one too; remove it from the output. -->
+  <Target Name="RemoveSQLiteX64Interop" AfterTargets="Build">
+    <RemoveDir Directories="$(OutDir)x64" Condition="Exists('$(OutDir)x64')" />
+  </Target>
 </Project>

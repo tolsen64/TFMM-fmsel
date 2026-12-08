@@ -24,7 +24,7 @@ Public Class RatingCell
         End Sub
 
         Protected Overrides Function GetFormattedValue(value As Object, rowIndex As Integer, ByRef cellStyle As DataGridViewCellStyle, valueTypeConverter As TypeConverter, formattedValueTypeConverter As TypeConverter, context As DataGridViewDataErrorContexts) As Object
-            ' Convert integer to star images 
+            ' Convert integer to star images (gold stars for the rating, grey for the rest)
             Dim stars As Integer = 0
             If value IsNot Nothing AndAlso Not IsDBNull(value) Then Integer.TryParse(value.ToString, stars)
             Return starImages(Math.Max(0, Math.Min(5, stars)))
@@ -44,7 +44,7 @@ Public Class RatingCell
             Dim starNumber As Integer = GetStarFromMouse(cellBounds, Me.DataGridView.PointToClient(Control.MousePosition))
 
             If starNumber <> -1 Then
-                cellImage = starHotImages(starNumber)
+                cellImage = starImages(starNumber)     'preview the rating under the mouse
             End If
 
             ' surpress painting of selection 
@@ -59,6 +59,9 @@ Public Class RatingCell
 
             If starNumber <> -1 Then
                 Me.Value = starNumber
+                ' Commit the row now, so the rating is saved straight away (see frmMain.CommitGridEdits).
+                Dim drv As DataRowView = TryCast(Me.OwningRow?.DataBoundItem, DataRowView)
+                If drv IsNot Nothing Then drv.EndEdit()
             End If
         End Sub
 
@@ -75,7 +78,6 @@ Public Class RatingCell
 
 #Region "Private Implementation"
         Shared starImages As Image()
-        Shared starHotImages As Image()
         Const IMAGEWIDTH As Integer = 58
 
         Private Function GetStarFromMouse(cellBounds As Rectangle, mouseLocation As Point) As Integer
@@ -96,23 +98,9 @@ Public Class RatingCell
         ' setup star images 
 #Region "Load star images"
         Shared Sub New()
-            starImages = New Image(5) {}
-            starHotImages = New Image(5) {}
-            ' load normal stars 
-            starImages(0) = DirectCast(My.Resources.star0, Image)
-            starImages(1) = DirectCast(My.Resources.star1, Image)
-            starImages(2) = DirectCast(My.Resources.star2, Image)
-            starImages(3) = DirectCast(My.Resources.star3, Image)
-            starImages(4) = DirectCast(My.Resources.star4, Image)
-            starImages(5) = DirectCast(My.Resources.star5, Image)
-
-            ' load hot normal stars 
-            starHotImages(0) = DirectCast(My.Resources.starhot0, Image)
-            starHotImages(1) = DirectCast(My.Resources.starhot1, Image)
-            starHotImages(2) = DirectCast(My.Resources.starhot2, Image)
-            starHotImages(3) = DirectCast(My.Resources.starhot3, Image)
-            starHotImages(4) = DirectCast(My.Resources.starhot4, Image)
-            starHotImages(5) = DirectCast(My.Resources.starhot5, Image)
+            ' Gold stars (starhot0 is all grey, so it also serves for "not rated").
+            starImages = New Image() {My.Resources.starhot0, My.Resources.starhot1, My.Resources.starhot2,
+                                      My.Resources.starhot3, My.Resources.starhot4, My.Resources.starhot5}
         End Sub
 #End Region
 

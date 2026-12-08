@@ -145,10 +145,6 @@ Module SQLite
         dbExecuteNonQuery(String.Format(My.Settings.DeleteMissionFile, folderName, filename))
     End Sub
 
-    Public Sub UpdateMissionFile(rowid As Integer, MissionName As String, Author As String, ReleaseDate As String, Rating As Integer, Completed As String)
-        dbExecuteNonQuery(String.Format(My.Settings.UpdateFMFiles, MissionName, Author, ReleaseDate, Rating, Completed, rowid))
-    End Sub
-
     Public Function GetFileHashListFromDb() As DataTable
         GetFileHashListFromDb = dbExecuteQuery(My.Settings.SelectFileHash)
     End Function
@@ -235,8 +231,8 @@ Module SQLite
     ''' <summary>
     ''' Missions synced before TFMM read NewDark/Scripts from the .mis files.
     ''' </summary>
-    Public Function GetMissionsWithoutDetailsFromDb() As DataTable
-        Return dbExecuteQuery("SELECT rowid, Filename, Directory, Ver FROM FMFiles WHERE NewDark IS NULL")
+    Public Function GetMissionsWithoutDetailsFromDb(Optional all As Boolean = False) As DataTable
+        Return dbExecuteQuery("SELECT rowid, Filename, Directory, Ver FROM FMFiles" & If(all, "", " WHERE NewDark IS NULL"))
     End Function
 
     ''' <summary>

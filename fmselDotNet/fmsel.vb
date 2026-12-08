@@ -94,10 +94,10 @@ Public Module fmsel
 
     Private Sub ShowMainWindow()
         If Not _handlersInstalled Then
-            ' This is necessary when our DLL is not installed in the same folder as the game.
-            If AppPath <> GamePath Then
-                AddHandler AppDomain.CurrentDomain.AssemblyResolve, AddressOf CurrentDomain_AssemblyResolve
-            End If
+            ' Finds TFMM's own DLLs (SQLite, SevenZipSharp...) next to TFMM.dll when that isn't the game
+            ' folder. It also stands in for binding redirects, which a DLL hosted in the game never gets
+            ' (the game's exe has no .config): a version mismatch resolves to the copy next to TFMM.dll.
+            AddHandler AppDomain.CurrentDomain.AssemblyResolve, AddressOf CurrentDomain_AssemblyResolve
             ' Log anything that escapes, instead of the game silently disappearing.
             AddHandler AppDomain.CurrentDomain.UnhandledException, AddressOf CurrentDomain_UnhandledException
             AddHandler System.Windows.Forms.Application.ThreadException, AddressOf Application_ThreadException
@@ -253,49 +253,6 @@ Public Module fmsel
     End Property
 
     ''' <summary>
-    ''' Maximum length allowed in FMRootPath property.
-    ''' </summary>
-    ''' <returns></returns>
-    Public ReadOnly Property FMRootPathMaxLen As Integer
-        Get
-            Return FMSelData.nMaxRootLen
-        End Get
-    End Property
-
-    ''' <summary>
-    ''' The selected fan mission folder name.
-    ''' </summary>
-    ''' <returns></returns>
-    Public Property FMFolderName As String
-        Get
-            Return Marshal.PtrToStringAnsi(FMSelData.sName)
-        End Get
-        Set(value As String)
-            WriteNativeString(FMSelData.sName, FMSelData.nMaxNameLen, value, "Mission folder name")
-        End Set
-    End Property
-
-    ''' <summary>
-    ''' Maximum length allowed in FMFolderName property.
-    ''' </summary>
-    ''' <returns></returns>
-    Public ReadOnly Property FMFolderNameMaxLen As Integer
-        Get
-            Return FMSelData.nMaxNameLen
-        End Get
-    End Property
-
-    ''' <summary>
-    ''' True when Fan Mission Selector is invoked at game exit.
-    ''' </summary>
-    ''' <returns></returns>
-    Public ReadOnly Property GameExited As Boolean
-        Get
-            Return FMSelData.bExitedGame <> 0
-        End Get
-    End Property
-
-    ''' <summary>
     ''' True if requesting Fan Mission Selector to be invoked at game exit.
     ''' </summary>
     ''' <returns></returns>
@@ -318,52 +275,6 @@ Public Module fmsel
         End Get
         Set(value As String)
             WriteNativeString(FMSelData.sModExcludePaths, FMSelData.nMaxModExcludeLen, value, "Mod exclude paths")
-        End Set
-    End Property
-
-    ''' <summary>
-    ''' Maximum length allowed in ModExcludePaths property.
-    ''' </summary>
-    ''' <returns></returns>
-    Public ReadOnly Property ModExcludePathsMaxLength As Integer
-        Get
-            Return FMSelData.nMaxModExcludeLen
-        End Get
-    End Property
-
-    ''' <summary>
-    ''' The language to use for the fan mission (must be supported by the fan mission). Leave empty if no language resources exist in the fan mission.
-    ''' </summary>
-    ''' <returns></returns>
-    Public Property FMLanguage As String
-        Get
-            Return Marshal.PtrToStringAnsi(FMSelData.sLanguage)
-        End Get
-        Set(value As String)
-            WriteNativeString(FMSelData.sLanguage, FMSelData.nLanguageLen, value, "FM language")
-        End Set
-    End Property
-
-    ''' <summary>
-    ''' Maximum length allowed in FMLanguage property.
-    ''' </summary>
-    ''' <returns></returns>
-    Public ReadOnly Property FMLanguageMaxLen As Integer
-        Get
-            Return FMSelData.nLanguageLen
-        End Get
-    End Property
-
-    ''' <summary>
-    ''' True if the language specified by FMLanguage is to be forced even if it differs from the game's current language.
-    ''' </summary>
-    ''' <returns></returns>
-    Public Property ForceFMLanguage As Boolean
-        Get
-            Return FMSelData.bForceLanguage <> 0
-        End Get
-        Set(value As Boolean)
-            FMSelData.bForceLanguage = If(value, 1, 0)
         End Set
     End Property
 
