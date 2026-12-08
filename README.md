@@ -17,7 +17,7 @@ A fan mission manager for **Thief 1/Gold**, **Thief 2** and **System Shock 2** (
 - Thief: Deadly Shadows with the Sneaky Upgrade
 
 ### Install
-1. Download `TFMM-vX.Y.zip` below and unzip it into its own folder (not a game folder, not Program Files).
+1. Download `TFMM-v26.12.7.zip` below and unzip it into its own folder (not a game folder, not Program Files).
 2. Follow **TFMM Setup Guide.html** in that folder. It walks through connecting each game, step by step.
    In TFMM it's also under **Help → Setup Guide** (F1) and the **Setup Guide** button in Settings.
 
